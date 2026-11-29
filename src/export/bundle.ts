@@ -227,7 +227,7 @@ export async function collectBundle(app: App, actor: Member, body: ExportBody, o
   const keyOf = (versionId: string) => byVersion.get(versionId)!.key;
   const schedules: BundleSchedule[] = [];
   if (body.includeSchedules) {
-    for (const s of (await db.query(`SELECT id, flow_version_id, cron, timezone, inputs_enc FROM schedules WHERE flow_version_id = ANY($1) AND enabled`, [versionIds])).rows) {
+    for (const s of (await db.query(`SELECT id, flow_version_id, cron, timezone, inputs_enc FROM schedules WHERE flow_version_id = ANY($1) AND enabled AND cron IS NOT NULL`, [versionIds])).rows) {
       schedules.push({ flow: keyOf(s.flow_version_id), cron: s.cron, timezone: s.timezone, inputs: app.cipher.decryptJson(s.inputs_enc, `schedule:${s.id}:inputs`) });
     }
   }

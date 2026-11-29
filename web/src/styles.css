@@ -839,3 +839,18 @@ body::before {
 .draft-model-box { position: absolute; z-index: 30; right: 0; margin-top: 6px; width: min(360px, 90vw); padding: 12px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 12px 30px rgba(0,0,0,.35); }
 .draft-model-box .field { margin-top: 8px; }
 .models-run { margin: 10px 0 2px; font-size: 13px; font-weight: 600; }
+
+/* "Choose when…" next to Run now (RunWhen.tsx) */
+.run-when { margin-top: 4px; padding: 14px; border: 1px solid var(--border); border-radius: 8px; }
+.run-when-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; }
+.run-when-choices button { display: flex; gap: 10px; align-items: flex-start; justify-content: flex-start; text-align: left; padding: 10px 12px; min-height: 0; }
+.run-when-choices button > span { display: grid; gap: 2px; }
+.run-when-choices button .muted { font-size: 12px; font-weight: normal; }
+.run-when-choices button.selected { background: var(--info-bg); border-color: var(--accent); }
+.run-when.stack, .run-when .stack { display: flex; flex-direction: column; gap: 12px; }
+.run-when .row > .field { flex: 1 1 160px; }
+.list li.run-when-item { justify-content: space-between; flex-wrap: nowrap; }
+.run-when-what { display: grid; gap: 3px; min-width: 0; }
+.run-when-what > .muted { font-size: 11px; }
+.run-when-item > .row { flex: none; flex-wrap: nowrap; }
+@media (max-width: 640px) { .list li.run-when-item { flex-wrap: wrap; } }

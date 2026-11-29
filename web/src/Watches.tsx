@@ -52,7 +52,7 @@ export function WatchesCard({ flowVersionId, inputs }: { flowVersionId: string; 
 
   const chosen = reads.find((a) => `${a.module}#${a.action}` === f.action);
   return (
-    <Card title={<><Icon name="eye" />Watches</>} actions={<span className="badge tone-info">{mine.length}</span>}>
+    <Card id="watches" title={<><Icon name="eye" />Watches</>} actions={<span className="badge tone-info">{mine.length}</span>}>
       <p className="muted">Start this Flow for each new item an app shows, each new email, or each new file. The first look only remembers what is already there; then each new one starts a run as you (at most 20 per look).</p>
       {mine.length ? (
         <ul className="list" aria-label="Watches of this Flow">
