@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { chmod, copyFile, cp, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { readLines } from './lines.js';
@@ -8,7 +9,7 @@ import { AppError } from '../core/errors.js';
 import { BROWSER_DRIVER_SCRIPT, EGRESS_PROXY_SCRIPT } from '../paths.js';
 import { appNetworksFor, StdioSandbox } from '../mcp/stdio.js';
 import { containerEngine } from './engine.js';
-import { ownerLabels } from './owner.js';
+import { ownerLabels, sandboxTempDir } from './owner.js';
 
 /**
  * Headless browsers for browser scripts (modules with a "browser" section).
@@ -211,6 +212,36 @@ function playwrightCoreDir(): string {
   return path.dirname(createRequire(import.meta.url).resolve('playwright-core/package.json'));
 }
 
+/**
+ * The driver and playwright-core as a browser container can mount them: copied once per server process into a
+ * sandbox folder under the temporary directory.
+ *
+ * Docker resolves a bind mount's source on the host. When this server itself runs in a container
+ * (compose.server.yml), its own paths — /app/sandbox-runtime, /app/node_modules — do not exist there, and Docker
+ * would mount empty folders in their place; the temporary directory is mounted at the same path on both sides,
+ * which module code already relies on. The folder is this process's (dty-brw-<owner>-…): the sweep removes it once
+ * the process is gone.
+ */
+let staged: Promise<{ driverScript: string; playwrightDir: string }> | null = null;
+export function stagedDriver(): Promise<{ driverScript: string; playwrightDir: string }> {
+  staged ??= (async () => {
+    // macOS temp paths include symlinked parents; Docker needs the canonical path.
+    const dir = await realpath(await sandboxTempDir('brw'));
+    const driverScript = path.join(dir, 'browser-driver.mjs');
+    const playwrightDir = path.join(dir, 'playwright-core');
+    await copyFile(BROWSER_DRIVER_SCRIPT, driverScript);
+    await chmod(driverScript, 0o644);
+    await cp(playwrightCoreDir(), playwrightDir, { recursive: true, dereference: true });
+    // The driver runs as pwuser, not as this process's user.
+    await chmod(dir, 0o755);
+    return { driverScript, playwrightDir };
+  })().catch((err: unknown) => {
+    staged = null;
+    throw err;
+  });
+  return staged;
+}
+
 /** The Playwright image whose browsers match the playwright-core this server runs. */
 export function defaultBrowserImage(): string {
   const version = (createRequire(import.meta.url)('playwright-core/package.json') as { version: string }).version;
@@ -307,10 +338,12 @@ export class DockerBrowserLauncher implements BrowserLauncher {
   private readonly spawn: typeof spawn;
 
   async start(o: BrowserSessionOptions): Promise<BrowserSession> {
+    // First, so a failure here leaves no proxy running.
+    const { driverScript, playwrightDir } = await stagedDriver();
     // The session's proxy also joins the network of any running app the page may load (an app step's).
     const proxy = o.canned ? null : await this.proxies.startProxy(proxyAllowList(o), { join: appNetworksFor(o.hosts), allowPrivate: o.allowPrivate });
     const name = `dty-browser-${randomUUID().slice(0, 12)}`;
-    const child = this.spawn(await containerEngine(), browserRunArgs({ name, image: this.image, network: proxy?.network ?? null, driverScript: BROWSER_DRIVER_SCRIPT, playwrightDir: playwrightCoreDir() }), {
+    const child = this.spawn(await containerEngine(), browserRunArgs({ name, image: this.image, network: proxy?.network ?? null, driverScript, playwrightDir }), {
       env: { PATH: process.env.PATH ?? '/usr/bin:/bin' },
       stdio: ['pipe', 'pipe', 'pipe'],
     }) as ChildProcessWithoutNullStreams;
