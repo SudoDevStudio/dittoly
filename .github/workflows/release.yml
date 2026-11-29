@@ -1,8 +1,11 @@
 # Releases and the server image, ghcr.io/sudodevstudio/dittoly, that compose.server.yml runs (docs/server.md).
 #
-# Every merge to main that changes more than docs is a release. The merged pull request's label picks the version:
-#   release:major  1.0.0 → 2.0.0        release:minor  0.1.0 → 0.2.0
-#   release:skip   no release           (no label)     0.1.0 → 0.1.1
+# A release is made only when someone asks for one: Actions → Release → Run workflow, on main. Merging never
+# releases. The bump is chosen there:
+#   auto (default)  from the labels of the pull requests merged since the last release — any release:major → major,
+#                   else any release:minor → minor, else patch; pull requests labelled release:skip do not count,
+#                   and with nothing left to release the run stops without releasing
+#   patch | minor | major   as chosen
 # The first release, with no v* tag yet, is the version in package.json. The version lives only in the Git tag and
 # the image: package.json in the repository is not changed.
 #
@@ -17,20 +20,13 @@
 name: Release
 
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - 'docs/**'
-      - 'site/**'
-      - '**.md'
-      - '.github/ISSUE_TEMPLATE/**'
   workflow_dispatch:
     inputs:
       bump:
-        description: 'Version bump for a release by hand'
+        description: 'auto: from the labels of the pull requests merged since the last release'
         type: choice
-        options: [patch, minor, major]
-        default: patch
+        options: [auto, patch, minor, major]
+        default: auto
   pull_request:
     paths:
       - Dockerfile
@@ -96,23 +92,39 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
-          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
           BUMP_INPUT: ${{ inputs.bump }}
         run: |
-          if [ "$EVENT" = workflow_dispatch ]; then
-            bump="$BUMP_INPUT"; source="run by hand"
-          else
-            labels=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" --jq '[.[0].labels[]?.name] | join(" ")' 2>/dev/null || true)
-            pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" --jq '.[0].number // empty' 2>/dev/null || true)
-            source="${pr:+pull request #$pr}"; source="${source:-a direct push}"
-            case " $labels " in
-              *" release:skip "*) echo "skip=true" >> "$GITHUB_OUTPUT"; echo "No release: $source is labelled release:skip."; exit 0 ;;
-              *" release:major "*) bump=major ;;
-              *" release:minor "*) bump=minor ;;
-              *) bump=patch ;;
-            esac
+          if [ "$REF" != refs/heads/main ]; then
+            echo "::error::Releases are made from main; this run is on $REF."; exit 1
           fi
           last=$(git tag -l 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
+          bump="$BUMP_INPUT"; source="chosen when the run was started"
+          if [ "$bump" = auto ] && [ -n "$last" ]; then
+            # The pull requests merged since the last release, by the commits main gained since its tag.
+            prs=""; bump=""; counted=0
+            for c in $(git rev-list "$last..$SHA"); do
+              for n in $(gh api "repos/$GITHUB_REPOSITORY/commits/$c/pulls" --jq '.[].number' 2>/dev/null); do
+                case " $prs " in *" $n "*) continue ;; esac
+                prs="$prs $n"
+                labels=" $(gh api "repos/$GITHUB_REPOSITORY/issues/$n/labels" --jq '[.[].name] | join(" ")') "
+                case "$labels" in *" release:skip "*) echo "#$n: release:skip, not counted"; continue ;; esac
+                counted=$((counted + 1))
+                case "$labels" in
+                  *" release:major "*) bump=major ;;
+                  *" release:minor "*) [ "$bump" = major ] || bump=minor ;;
+                  *) [ -n "$bump" ] || bump=patch ;;
+                esac
+                echo "#$n:${labels% }"
+              done
+            done
+            if [ "$counted" -eq 0 ]; then
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              echo "::notice::Nothing to release: no pull request merged since $last, or all of them are labelled release:skip."
+              exit 0
+            fi
+            source="$counted pull request(s) since $last"
+          fi
           if [ -z "$last" ]; then
             # The first release is what package.json says it is.
             version=$(node -p 'require("./package.json").version'); why="first release (package.json)"

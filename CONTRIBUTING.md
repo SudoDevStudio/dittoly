@@ -62,16 +62,22 @@ test leaves behind, the container sandbox tests, and what CI runs.
 
 ## Releases
 
-Every merge to `main` that changes more than documentation is released on its own: a Git tag, a GitHub release whose
-notes list the merged pull requests, and the server image `ghcr.io/sudodevstudio/dittoly:<version>`. A label on the
-pull request decides the version:
+Merging does not release. A maintainer makes a release when they choose to: **Actions → Release → Run workflow** on
+`main`. It makes a Git tag, a GitHub release whose notes list the merged pull requests, and the server image
+`ghcr.io/sudodevstudio/dittoly:<version>`.
 
-| Label | Version |
+The bump is chosen when the run starts. `auto`, the default, reads the labels of the pull requests merged since the
+last release, so label a pull request for what it changes:
+
+| Label | What it asks for |
 | --- | --- |
 | *(none)* | patch: 0.1.0 → 0.1.1 |
 | `release:minor` | minor: 0.1.0 → 0.2.0 — new behaviour |
 | `release:major` | major: 1.0.0 → 2.0.0 — something that worked before needs a change by the people running it |
-| `release:skip` | no release |
+| `release:skip` | not counted — a release made of only these does not happen |
+
+The highest one wins: one `release:major` among them makes the release a major one. Choosing `patch`, `minor` or
+`major` instead of `auto` overrides the labels.
 
 Nothing is published before it is checked: the image is pushed as a candidate, started with `compose.server.yml`,
 and only promoted to its version when it passes. The version lives in the tag and the image; `package.json` in the
