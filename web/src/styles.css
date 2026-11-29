@@ -854,3 +854,11 @@ body::before {
 .run-when-what > .muted { font-size: 11px; }
 .run-when-item > .row { flex: none; flex-wrap: nowrap; }
 @media (max-width: 640px) { .list li.run-when-item { flex-wrap: wrap; } }
+
+/* Phone page: notifications and connecting by a typed code (Mobile.tsx) */
+.mobile-push { display: grid; gap: 6px; margin: 0 0 10px; }
+.mobile-push button { justify-self: start; }
+.mobile-code { display: grid; gap: 6px; margin-top: 16px; }
+.mobile-code .row { flex-wrap: nowrap; }
+.mobile-code input { flex: 1; min-width: 0; font: 16px/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.pair-code { font: 18px/1.4 var(--mono); letter-spacing: .12em; padding: 2px 8px; }

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import QRCode from 'qrcode';
 import { audit } from '../core/audit.js';
 import { randomToken, sha256Hex } from '../core/crypto.js';
@@ -7,6 +8,23 @@ import { withTx, type Db } from '../db/db.js';
 
 /** A pairing code works once, for this long. */
 const PAIR_SECONDS = 120;
+
+/** Crockford base32: no I, L, O or U, so the code reads and types without mix-ups. */
+const BASE32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+const SHORT_LEN = 12;
+export const SHORT_CODE = new RegExp(`^[${BASE32}]{${SHORT_LEN}}$`);
+
+/** 12 characters, 60 bits, shown as XXXX-XXXX-XXXX; with the 2-minute life and the rate limit, not guessable. */
+export function newShortCode(): string {
+  const bytes = randomBytes(SHORT_LEN);
+  const raw = [...bytes].map((b) => BASE32[b & 31]).join('');
+  return raw.match(/.{4}/g)!.join('-');
+}
+
+/** What a person typed: upper case, without dashes or spaces, with the look-alikes read the Crockford way. */
+export function normalizeShortCode(typed: string): string {
+  return typed.toUpperCase().replace(/[\s-]/g, '').replace(/[IL]/g, '1').replace(/O/g, '0');
+}
 /** A paired phone stays signed in this long, unless revoked. */
 export const DEVICE_DAYS = 30;
 export const DEVICE_COOKIE = 'dty_device';
@@ -49,13 +67,21 @@ export class Devices {
       base = LOOPBACK.has(u.hostname) && !LOOPBACK.has(new URL(this.publicUrl).hostname) ? this.publicUrl : u.origin;
     }
     const code = randomToken(24);
+    const shortCode = newShortCode();
     const expiresAt = new Date(Date.now() + PAIR_SECONDS * 1000);
     await this.db.query(`DELETE FROM device_pairings WHERE expires_at < now() - interval '1 day'`);
-    await this.db.query(`INSERT INTO device_pairings (code_hash, member_id, expires_at) VALUES ($1, $2, $3)`, [sha256Hex(code), actor.id, expiresAt]);
+    await this.db.query(`INSERT INTO device_pairings (code_hash, member_id, expires_at, short_code_hash) VALUES ($1, $2, $3, $4)`, [
+      sha256Hex(code),
+      actor.id,
+      expiresAt,
+      sha256Hex(normalizeShortCode(shortCode)),
+    ]);
     const url = `${base}/m/pair#${code}`;
     const host = new URL(base).hostname;
     return {
       url,
+      /** To type in the app on the phone, for an app installed on the Home Screen (it keeps its own cookies). */
+      shortCode,
       expiresAt,
       qrSvg: await QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }),
       /** The phone cannot open localhost; the person needs the computer's network address or a tunnel. */
@@ -70,9 +96,9 @@ export class Devices {
     return withTx(this.db, async (tx) => {
       const { rows } = await tx.query<{ member_id: string }>(
         `UPDATE device_pairings SET used_at = now()
-         WHERE code_hash = $1 AND used_at IS NULL AND expires_at > now()
+         WHERE (code_hash = $1 OR short_code_hash = $2) AND used_at IS NULL AND expires_at > now()
          RETURNING member_id`,
-        [sha256Hex(code)],
+        [sha256Hex(code), SHORT_CODE.test(normalizeShortCode(code)) ? sha256Hex(normalizeShortCode(code)) : null],
       );
       if (!rows[0]) throw new AppError('pairing_code_invalid', 401, 'This code has expired or was already used. Show a new QR code in Dittoly.');
       const disabled = (await tx.query<{ disabled: boolean }>(`SELECT disabled FROM members WHERE id = $1`, [rows[0].member_id])).rows[0]?.disabled;

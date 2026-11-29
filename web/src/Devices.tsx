@@ -5,7 +5,7 @@ import { toast } from './toast';
 import { Icon, Notice } from './ui';
 
 interface Device { id: string; name: string; member: string; createdAt: string; lastSeenAt: string | null; expiresAt: string }
-interface Pairing { url: string; expiresAt: string; qrSvg: string; reachable: boolean; voice: boolean }
+interface Pairing { url: string; shortCode?: string; expiresAt: string; qrSvg: string; reachable: boolean; voice: boolean }
 
 /**
  * Connect a phone (and the glasses paired to it): scan a one-time QR code; the phone
@@ -53,6 +53,7 @@ export function DevicesCard() {
           <div className="pairing-text">
             <p><strong>Scan with your phone's camera.</strong> The code works once, for {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}.</p>
             <p className="muted">Or open this link on the phone: <a href={pairing.url} className="pre-wrap" rel="noreferrer">{pairing.url}</a></p>
+            {pairing.shortCode ? <p>Or type this code in the Dittoly app on the phone (an app added to an iPhone&apos;s Home Screen connects this way): <code className="pair-code" aria-label="Code to type">{pairing.shortCode}</code></p> : null}
             {!pairing.reachable ? (
               <p className="error" role="alert">
                 Your phone cannot open <code>{new URL(pairing.url).origin}</code>: Dittoly only listens on this computer. Restart it so it listens on your network with <code>npm start -- --host=0.0.0.0</code> (or set <code>HOST=0.0.0.0</code> in <code>.env</code>), or use a tunnel, then show a new code. The phone must be on the same Wi-Fi.

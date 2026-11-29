@@ -47,7 +47,7 @@ export const KEEP_TABLES = [
   'schema_migrations',
   // account, teams, access
   'members', 'sessions', 'teams', 'team_members', 'credentials', 'team_credentials', 'team_credential_modes',
-  'devices', 'device_pairings', 'chat_link_codes', 'chat_state', 'mcp_tokens', 'oauth_clients', 'oauth_pending',
+  'devices', 'device_pairings', 'push_subscriptions', 'chat_link_codes', 'chat_state', 'mcp_tokens', 'oauth_clients', 'oauth_pending',
   'mcp_oauth_clients', 'mcp_oauth_codes', 'mcp_oauth_grants', 'mcp_oauth_requests', 'mcp_oauth_tokens',
   'scim_tokens', 'scim_groups', 'scim_group_members', 'approval_standins', 'breakglass_grants',
   // settings

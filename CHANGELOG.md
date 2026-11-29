@@ -11,6 +11,12 @@ read the entry before upgrading.
 
 ## Unreleased
 
+- **The phone page as an app, with notifications.** Install it on the Home Screen and turn on notifications (Web
+  Push): runs that finished or failed, sign-offs and forms waiting, teammates' requests. A sign-off comes with
+  **Approve** (Android, desktop) or opens with Yes / No (iPhone). Encrypted to the phone and signed with the
+  organization's key; sent only to the browsers' push services. A phone can also connect by typing a short code,
+  which an iPhone's Home Screen app needs.
+
 - **Telegram and WhatsApp, set up by an admin and sending notifications.** An admin sets the organization's
   Telegram bot and WhatsApp number on the Admin page (keys stored encrypted, never shown again; no restart).
   Linked chats now get every notification, whatever started the run, and a sign-off or a teammate's request
