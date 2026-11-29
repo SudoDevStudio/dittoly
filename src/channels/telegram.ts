@@ -1,7 +1,7 @@
 import { errorType, log } from '../core/log.js';
 import type { Db } from '../db/db.js';
 import type { FetchLike } from '../sandbox/broker.js';
-import type { ChatChannels, ChatSender } from './chat.js';
+import type { ChatChannels, ChatSender, NotifyOptions } from './chat.js';
 
 /**
  * Telegram Bot API over long polling (getUpdates), so the server needs no public
@@ -15,7 +15,6 @@ interface Update {
   callback_query?: { id: string; data?: string; message?: { message_id: number; chat: { id: number; type: string } } };
 }
 
-const OFFSET_KEY = 'telegram_offset';
 const POLL_SECONDS = 25;
 
 export class TelegramBot implements ChatSender {
@@ -60,13 +59,23 @@ export class TelegramBot implements ChatSender {
     });
   }
 
+  /** Telegram can message anyone who started the bot: a notification is a message like any other. */
+  async notify(chatId: string, text: string, opts: NotifyOptions): Promise<void> {
+    await this.send(chatId, text, opts.confirm);
+  }
+
+  /** Where the last update read is kept: per bot, so a new token does not skip the new bot's updates. */
+  private get offsetKey(): string {
+    return `telegram_offset:${this.token.split(':')[0]}`;
+  }
+
   /** Read and answer what arrived since the last call. */
   async pollOnce(timeoutSeconds = POLL_SECONDS): Promise<number> {
-    const offset = Number((await this.db.query<{ value: string }>(`SELECT value FROM chat_state WHERE key = $1`, [OFFSET_KEY])).rows[0]?.value ?? 0);
+    const offset = Number((await this.db.query<{ value: string }>(`SELECT value FROM chat_state WHERE key = $1`, [this.offsetKey])).rows[0]?.value ?? 0);
     const updates = await this.call<Update[]>('getUpdates', { offset, timeout: timeoutSeconds, allowed_updates: ['message', 'callback_query'] }, (timeoutSeconds + 10) * 1000);
     for (const u of updates) {
       // Saved first: an update that fails is not retried forever.
-      await this.db.query(`INSERT INTO chat_state (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [OFFSET_KEY, String(u.update_id + 1)]);
+      await this.db.query(`INSERT INTO chat_state (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [this.offsetKey, String(u.update_id + 1)]);
       if (u.message) {
         const chatId = String(u.message.chat.id);
         if (typeof u.message.text !== 'string') {

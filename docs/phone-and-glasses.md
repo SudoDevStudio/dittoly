@@ -92,10 +92,25 @@ The same commands work in a private chat with the organization's bot, with the s
 
 Runs started from the chat are followed: the chat is told when they finish, or when they wait for a sign-off, a form or a teammate. Group chats are refused. Each chat is linked to one person; linking it again replaces the earlier link.
 
-**Setting it up (admins):**
-- **Telegram:** create a bot with @BotFather and set `DITTOLY_TELEGRAM_BOT_TOKEN`. The server reads messages by long polling, so it needs no public address, but only **one** server may poll a bot, and the bot must have no webhook set.
-- **WhatsApp** (WhatsApp Business Cloud API): set `DITTOLY_WHATSAPP_TOKEN` (an access token), `DITTOLY_WHATSAPP_PHONE_NUMBER_ID`, `DITTOLY_WHATSAPP_NUMBER` (the business number, digits only, for the `wa.me` link), `DITTOLY_WHATSAPP_APP_SECRET` and `DITTOLY_WHATSAPP_VERIFY_TOKEN` (any long random string), and optionally `DITTOLY_WHATSAPP_API_VERSION` (default `v26.0`). In the Meta app, set the webhook to `https://<your server>/channels/whatsapp` with that verify token and subscribe to `messages`. Deliveries are accepted only with a valid `X-Hub-Signature-256` for the app secret.
-- These were built from the Telegram Bot API reference (version 10.3) and secondary descriptions of the WhatsApp Cloud API; **neither has been tried with a real bot or number yet.**
+### Notifications and sign-offs in the chat
+
+A linked chat also gets the person's notifications, whatever started the run (the portal, a schedule, a watch, a Flow URL): a run that finished, failed or paused, a Flow version to approve, a teammate's request, and the rest of what the portal inbox shows. Each message is a sentence and a link, never run data.
+
+- **A sign-off** (an approval step waiting for you) comes with **Yes / No**. **Yes** approves it as you, with the same checks as the portal (on a shared server, nobody approves their own run). **No** leaves it waiting. The Yes stays good for 12 hours.
+- **A teammate's request** to run an action with your account comes with the same **Yes / No**.
+- A Flow version to approve only links to the portal: approving one needs its review page.
+- Turn it off under **My credentials → Notifications** (*Message my linked Telegram and WhatsApp chats*). **Send a test** next to *Connect* checks that messages reach you.
+
+### Setting it up (admins)
+
+On the **Admin** page, **Chat apps**. Keys are stored encrypted and never shown again; a setting there takes precedence over the server's `.env`, applies without a restart, and reaches the organization's other servers within a minute. **Remove** goes back to the `.env` settings, if any.
+
+- **Telegram** (free): create a bot with @BotFather and paste its token; Dittoly checks it with Telegram before keeping it. The server reads the bot by long polling, so it needs no public address, but only **one** server may read a bot, and the bot must have no webhook. (Or `DITTOLY_TELEGRAM_BOT_TOKEN`.)
+- **WhatsApp** (WhatsApp Business Platform, Cloud API; **Meta charges per message**, see [Meta's pricing](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing)): the organization's own Meta app and business number. Enter the phone number ID, the business number, a permanent access token, the app secret, a verify token (any long random text) and optionally the Graph API version (default `v27.0`). In the Meta app (WhatsApp → Configuration), set the callback URL the card shows (`https://<your server>/channels/whatsapp`) with that verify token, and subscribe to `messages`. The server must be on a public https address. Deliveries are accepted only with a valid `X-Hub-Signature-256` for the app secret. (Or the `DITTOLY_WHATSAPP_*` variables.)
+  - **The 24-hour window.** Meta accepts a normal message only within 24 hours of the person's last message. After that, a notification goes as a **template**: create a *utility* template whose body has one parameter (for example `Dittoly: {{1}}`), and name it on the card once Meta approves it (or `DITTOLY_WHATSAPP_TEMPLATE`). Templates carry no buttons, so a sign-off then says to reply *yes*: a typed yes answers it the same way. Without a template, those notifications are not sent to WhatsApp (the portal and the other channels still have them).
+  - **Usernames.** People who use a WhatsApp username have no phone number in Meta's messages; Dittoly knows each person by their business-scoped user ID (BSUID) and answers to it.
+
+Checked against Telegram's Bot API 10.5 (22 November 2026) and Meta's WhatsApp Cloud API documentation (November 2026, Graph API v27.0), and tested against stand-ins of both; **not yet tried with a real bot or number.**
 
 What goes where: the text of your messages goes to the chat provider (Telegram or Meta) and, to understand it, to the organization's AI. Dittoly sends replies as short sentences, never run data.
 

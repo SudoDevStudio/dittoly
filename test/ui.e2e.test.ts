@@ -1367,6 +1367,41 @@ describe.skipIf(!ready)('web portal (browser)', () => {
     expect(browserErrors).toEqual([]);
   }, 60_000);
 
+  it('admins set the Telegram bot and WhatsApp number on the Admin page; keys are never shown again', async () => {
+    await page.goto(`${base}/admin`);
+    const card = page.locator('.card', { has: page.getByRole('heading', { name: 'Chat apps' }) });
+    await card.waitFor();
+    // Telegram checks the token first; this one is not a real bot's.
+    await card.getByLabel('Bot token').fill('123456:not-a-real-token-abcdefghij');
+    await card.getByRole('button', { name: 'Save', exact: true }).click();
+    await card.getByText('Telegram did not accept this token').waitFor();
+
+    await card.getByLabel('Phone number ID').fill('1234567890');
+    await card.getByLabel('Business number (with country code)').fill('+919800000000');
+    await card.getByLabel('Access token').fill('whatsapp-access-token-for-the-portal');
+    await card.getByLabel('App secret').fill('whatsapp-app-secret-for-the-portal');
+    await card.getByLabel('Verify token').fill('verify-token-for-the-portal-123');
+    await card.getByLabel('Template name (optional)').fill('dittoly_update');
+    await card.getByRole('button', { name: 'Save WhatsApp' }).click();
+    await page.locator('.toast-success', { hasText: 'WhatsApp saved' }).waitFor();
+    await card.getByText('+919800000000').waitFor();
+    await expect(card.getByLabel('Access token').getAttribute('placeholder')).resolves.toBe('set: leave empty to keep');
+    await expect(card.getByLabel('Access token').inputValue()).resolves.toBe('');
+    await expect(card.innerText()).resolves.toContain('/channels/whatsapp');
+    expect(await page.content()).not.toContain('whatsapp-access-token-for-the-portal');
+    await shot(page, 'admin-chat-apps');
+
+    // People can now link WhatsApp, and turn chat notifications on or off.
+    await page.goto(`${base}/credentials`);
+    await page.getByRole('button', { name: 'Connect WhatsApp' }).waitFor();
+    await page.getByLabel(/Message my linked Telegram and WhatsApp chats/).waitFor();
+
+    await page.goto(`${base}/admin`);
+    await card.getByRole('button', { name: 'Remove' }).click();
+    await card.getByText('+919800000000').waitFor({ state: 'detached' });
+    expect(browserErrors).toEqual([]);
+  }, 60_000);
+
   it('admins add a place for the daily audit hash and see the controls each report line supports', async () => {
     await page.goto(`${base}/admin`);
     await page.getByLabel('Send the hash by').selectOption('webhook');

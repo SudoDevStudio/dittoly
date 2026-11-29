@@ -14,7 +14,7 @@ import { takeToken } from '../webhooks/service.js';
 const CONFIRM_SECONDS = 120;
 const COMMANDS_PER_MINUTE = 30;
 
-type Pending =
+export type Pending =
   | { kind: 'run'; versionId: string; inputs: Record<string, unknown> }
   | { kind: 'gate'; runId: string; stepId: string; decision: 'approved' | 'rejected' }
   | { kind: 'input'; runId: string; stepId: string; values: Record<string, unknown> }
@@ -185,13 +185,22 @@ export class DeviceCommands {
   }
 
   private async propose(deviceId: string, payload: Pending, summary: string, runId?: string): Promise<Reply> {
+    const { id } = await this.offer(deviceId, payload, summary, CONFIRM_SECONDS);
+    return { say: `${summary} Say yes to go ahead, or no.`, confirm: { id, summary }, ...(runId ? { runId } : {}) };
+  }
+
+  /**
+   * Something this device may say yes to, for `seconds`: what a command proposed, or a sign-off
+   * a notification offers. Saying yes runs it as the person, with the usual checks then.
+   */
+  async offer(deviceId: string, payload: Pending, summary: string, seconds: number): Promise<{ id: string; summary: string }> {
     const { rows } = await this.db.query<{ id: string }>(
       `INSERT INTO device_actions (device_id, kind, payload_enc, summary, expires_at) VALUES ($1, $2, '', $3, $4) RETURNING id`,
-      [deviceId, payload.kind, summary, new Date(Date.now() + CONFIRM_SECONDS * 1000)],
+      [deviceId, payload.kind, summary, new Date(Date.now() + seconds * 1000)],
     );
     const id = rows[0]!.id;
     await this.db.query(`UPDATE device_actions SET payload_enc = $2 WHERE id = $1`, [id, this.cipher.encryptJson(payload, aad(id))]);
-    return { say: `${summary} Say yes to go ahead, or no.`, confirm: { id, summary }, ...(runId ? { runId } : {}) };
+    return { id, summary };
   }
 
   private inboxText(c: CommandContext): string {

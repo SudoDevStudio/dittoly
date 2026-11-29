@@ -2,7 +2,7 @@ import { withAiContext } from '../ai/metering.js';
 import { audit } from '../core/audit.js';
 import { randomToken, sha256Hex } from '../core/crypto.js';
 import { AppError, badRequest } from '../core/errors.js';
-import { log } from '../core/log.js';
+import { errorType, log } from '../core/log.js';
 import type { Member } from '../core/members.js';
 import { withTx, type Db } from '../db/db.js';
 import type { DeviceCommands, Reply } from '../devices/commands.js';
@@ -24,7 +24,33 @@ export type ChatChannel = 'telegram' | 'whatsapp';
 /** Sends one message to a chat; `confirm` adds Yes / No buttons. */
 export interface ChatSender {
   send(chatId: string, text: string, confirm?: { id: string }): Promise<void>;
+  /** A message the person did not ask for (a notification). WhatsApp needs a template outside 24 hours. */
+  notify(chatId: string, text: string, opts: NotifyOptions): Promise<void>;
 }
+
+export interface NotifyOptions {
+  confirm?: { id: string } | undefined;
+  /** When the person last wrote in this chat. */
+  lastInboundAt: Date | null;
+}
+
+/** A chat that cannot take this message now; trying again will not help. */
+export class ChatUnreachable extends Error {}
+
+/** A notification for chats; the text never carries run data. */
+export interface ChatNotification {
+  id: string;
+  memberId: string;
+  kind: string;
+  text: string;
+  url: string;
+  runId: string | null;
+  stepId: string | null;
+  delegationId: string | null;
+}
+
+/** How long a Yes under a notification stays good: the person may read it hours later. */
+const OFFER_SECONDS = 12 * 3600;
 
 const LINK_MINUTES = 10;
 const YES = /^(yes|yeah|yep|yup|sure|ok(ay)?|confirm|do it|go( ahead)?|approve it)\b/i;
@@ -73,7 +99,7 @@ export class ChatChannels {
       // One person per chat: linking again replaces the earlier link.
       await tx.query(`UPDATE devices SET revoked_at = now() WHERE channel = $1 AND external_id = $2 AND revoked_at IS NULL`, [channel, chatId]);
       const device = await tx.query<{ id: string }>(
-        `INSERT INTO devices (member_id, name, token_hash, expires_at, channel, external_id) VALUES ($1, $2, $3, now() + make_interval(days => $4), $5, $6) RETURNING id`,
+        `INSERT INTO devices (member_id, name, token_hash, expires_at, channel, external_id, last_seen_at) VALUES ($1, $2, $3, now() + make_interval(days => $4), $5, $6, now()) RETURNING id`,
         // Chats never present a token; this one only fills the column.
         [m.id, NAMES[channel], sha256Hex(randomToken(32)), DEVICE_DAYS, channel, chatId],
       );
@@ -147,6 +173,62 @@ export class ChatChannels {
       await this.db.query(`INSERT INTO chat_follows (device_id, run_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [deviceId, reply.runId]);
     }
     return reply;
+  }
+
+  /**
+   * A notification to each chat the member linked. A run this chat follows is already told
+   * about by tick(); a sign-off or a teammate's request comes with Yes / No (Yes approves; No
+   * leaves it waiting). Throws when a chat should be tried again; chats already sent are skipped.
+   */
+  async notify(n: ChatNotification): Promise<void> {
+    const { rows } = await this.db.query<{ id: string; channel: ChatChannel; external_id: string; last_seen_at: Date | null; followed: boolean }>(
+      `SELECT d.id, d.channel, d.external_id, d.last_seen_at,
+              EXISTS (SELECT 1 FROM chat_follows f WHERE f.device_id = d.id AND f.run_id = $3) AS followed
+       FROM devices d
+       WHERE d.member_id = $1 AND d.channel IN ('telegram', 'whatsapp') AND d.revoked_at IS NULL AND d.expires_at > now()
+         AND NOT EXISTS (SELECT 1 FROM chat_notification_deliveries x WHERE x.notification_id = $2 AND x.device_id = d.id)`,
+      [n.memberId, n.id, n.runId],
+    );
+    let failed: unknown = null;
+    for (const d of rows) {
+      const sender = this.senders.get(d.channel);
+      if (!sender) continue;
+      if (d.followed && n.kind.startsWith('run_')) continue;
+      try {
+        const offer = await this.offerFor(n, d.id);
+        const text = offer ? `${n.text} ${offer.summary} Yes to approve, or open it: ${n.url}` : `${n.text} ${n.url}`;
+        await sender.notify(d.external_id, text, { confirm: offer ? { id: offer.id } : undefined, lastInboundAt: d.last_seen_at });
+        await this.db.query(`INSERT INTO chat_notification_deliveries (notification_id, device_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [n.id, d.id]);
+      } catch (err) {
+        if (err instanceof ChatUnreachable) {
+          log.info('notification_unreachable', { channel: d.channel, errorType: err.message });
+          continue;
+        }
+        log.warn('notification_failed', { channel: d.channel, errorType: errorType(err) });
+        failed = err;
+      }
+    }
+    if (failed) throw failed;
+  }
+
+  /** The Yes under a sign-off or a teammate's request. */
+  private async offerFor(n: ChatNotification, deviceId: string): Promise<{ id: string; summary: string } | null> {
+    if (n.kind === 'approval_needed' && n.runId && n.stepId) {
+      const title = await this.stepTitle(n.runId, n.stepId);
+      return this.commands().offer(deviceId, { kind: 'gate', runId: n.runId, stepId: n.stepId, decision: 'approved' }, `Approve "${title}"?`, OFFER_SECONDS);
+    }
+    if (n.kind === 'delegation_requested' && n.delegationId) {
+      return this.commands().offer(deviceId, { kind: 'delegation', delegationId: n.delegationId, decision: 'approved' }, 'Run it with your account?', OFFER_SECONDS);
+    }
+    return null;
+  }
+
+  private async stepTitle(runId: string, stepId: string): Promise<string> {
+    const { rows } = await this.db.query<{ name: string }>(
+      `SELECT f.name FROM runs r JOIN flow_versions v ON v.id = r.flow_version_id JOIN flows f ON f.id = v.flow_id WHERE r.id = $1`,
+      [runId],
+    );
+    return `${stepId} in ${rows[0]?.name ?? 'a run'}`;
   }
 
   /** Tell chats about runs they follow that finished or need the person (called from maintenance and the Telegram poller). */

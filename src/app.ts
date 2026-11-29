@@ -46,8 +46,9 @@ import { sendDailyAnchors, type AnchorDeps } from './governance/evidence.js';
 import { Watches } from './watches/service.js';
 import { ImapSource, type MailSource } from './watches/imap.js';
 import { ChatChannels } from './channels/chat.js';
-import { TelegramBot } from './channels/telegram.js';
-import { WhatsApp } from './channels/whatsapp.js';
+import type { TelegramBot } from './channels/telegram.js';
+import type { WhatsApp } from './channels/whatsapp.js';
+import { ChatSettings } from './channels/settings.js';
 import { sealAudit } from './governance/audit-chain.js';
 import { sweepReviews } from './governance/reviews.js';
 import { pruneAutoStopEvents } from './governance/auto-stop.js';
@@ -113,8 +114,10 @@ export interface App {
   scopes: ScopeChecker;
   /** Commands from Telegram and WhatsApp chats (linked like phones). */
   chat: ChatChannels;
-  telegram: TelegramBot | null;
-  whatsapp: WhatsApp | null;
+  /** The organization's Telegram bot and WhatsApp number: an admin's setting, else the configuration. */
+  chatSettings: ChatSettings;
+  readonly telegram: TelegramBot | null;
+  readonly whatsapp: WhatsApp | null;
   /** Where the daily audit hash goes. */
   evidence: AnchorDeps;
   streams: StreamDeps;
@@ -249,9 +252,12 @@ export function buildApp(config: Config, db: Db, overrides: AppOverrides = {}): 
     egress: { internalHosts: config.internalHosts, loopbackHosts: config.insecureHttpHosts },
     ...(overrides.tlsCa ? { tlsCa: overrides.tlsCa } : {}),
   };
+  // Chats call back into the commands, which are built once the app exists.
+  const chat = new ChatChannels(db, () => app.deviceCommands);
   const delivery = new NotificationDelivery(
     db,
     {
+      chat,
       mailer,
       slack: config.slackBotToken ? new SlackNotifier(config.slackBotToken, chatFetch) : null,
       teams: config.teamsWebhookUrl ? new TeamsNotifier(config.teamsWebhookUrl, chatFetch) : null,
@@ -322,12 +328,7 @@ export function buildApp(config: Config, db: Db, overrides: AppOverrides = {}): 
   const devices = new Devices(db, config.publicUrl);
   const marketplace = new Marketplace(db, modules, flows, ai);
   const views = new Views(db, ai);
-  // Chats call back into the commands, which are built once the app exists.
-  const chat = new ChatChannels(db, () => app.deviceCommands);
-  const telegram = config.telegram ? new TelegramBot(config.telegram.botToken, chatFetch, db, chat) : null;
-  const whatsapp = config.whatsapp ? new WhatsApp(config.whatsapp, chatFetch, chat) : null;
-  if (telegram) chat.senders.set('telegram', telegram);
-  if (whatsapp) chat.senders.set('whatsapp', whatsapp);
+  const chatSettings = new ChatSettings(db, cipher, chatFetch, chat, { telegram: config.telegram, whatsapp: config.whatsapp });
   const maintenance = async (now = new Date()) => {
     await scheduler.tick(now);
     await engine.sweepDelegations(now);
@@ -343,6 +344,8 @@ export function buildApp(config: Config, db: Db, overrides: AppOverrides = {}): 
     await runSelfFix({ db, modules, moduleChat, flows, flowTests, aiConfigured: ai !== null, cipher }, now);
     await sealAudit(db);
     await pumpStreams(streams);
+    // An admin's chat settings changed on another server of the organization.
+    await chatSettings.refresh();
     await chat.tick();
     await sendDailyAnchors(evidence, now);
     await watches.tick(now);
@@ -363,7 +366,7 @@ export function buildApp(config: Config, db: Db, overrides: AppOverrides = {}): 
     await sweep(db, { docker: docker ? undefined : null });
     if (docker) await removeUnusedImages(db, config.sandboxImageTtlHours ?? 24);
   };
-  const app: App = { config, db, cipher, vault, runner, modules, moduleChat, flows, flowChat, marketplace, mcp, mcpOAuth, views, delivery, teamChannels, engine, worker, scheduler, followups, browser, live, apps, plans, endpoints, devices, mcpServer, mcpAuth, undo, tables, flowTests, deviceCommands: undefined as unknown as DeviceCommands, scopes: new ScopeChecker(db, chatFetch, config.insecureHttpHosts), chat, telegram, whatsapp, evidence, streams, watches, maintenance, webhooks, webhookQueue, ai, get aiModel() { return aiModel(); }, orgAi, modelChanges, gitSync };
+  const app: App = { config, db, cipher, vault, runner, modules, moduleChat, flows, flowChat, marketplace, mcp, mcpOAuth, views, delivery, teamChannels, engine, worker, scheduler, followups, browser, live, apps, plans, endpoints, devices, mcpServer, mcpAuth, undo, tables, flowTests, deviceCommands: undefined as unknown as DeviceCommands, scopes: new ScopeChecker(db, chatFetch, config.insecureHttpHosts), chat, chatSettings, get telegram() { return chatSettings.telegram; }, get whatsapp() { return chatSettings.whatsapp; }, evidence, streams, watches, maintenance, webhooks, webhookQueue, ai, get aiModel() { return aiModel(); }, orgAi, modelChanges, gitSync };
   // Commands look up what the person may run and decide, through the same queries the portal uses.
   app.deviceCommands = new DeviceCommands(db, cipher, ai, engine, flows, {
     runnable: (member) => runnableFlows(app, member),
