@@ -28,7 +28,7 @@ export const WIPE_TABLES = [
   'change_records', 'change_decisions', 'autostops', 'autostop_events',
   // runs
   'runs', 'run_steps', 'run_commentary', 'ai_builds', 'run_children', 'run_cost_allowances', 'run_data_hashes', 'gate_decisions', 'step_resolutions', 'undo_records', 'reversals',
-  'notifications', 'notification_channel_deliveries', 'chat_follows', 'device_actions', 'app_notices', 'jobs',
+  'notifications', 'notification_channel_deliveries', 'chat_notification_deliveries', 'chat_follows', 'device_actions', 'app_notices', 'jobs',
   // How a Flow or a module came to be what it is: the Flows and modules it is about are wiped, so it goes too.
   'artifact_journal',
   // Which model drafts what: its rows name Flows, modules and plans, all of which go here.

@@ -1,3 +1,4 @@
+import { ChatAppsCard } from '../ChatAdmin';
 import { useState } from 'react';
 import { GitSyncCard } from '../GitSync';
 import { api } from '../api';
@@ -91,6 +92,7 @@ export function Admin() {
       </Card>
       <ProvisioningCard />
       <AiInstructionsCard />
+      <ChatAppsCard />
       <McpAppsCard />
       <PoliciesCard />
       <AuditReportCard />

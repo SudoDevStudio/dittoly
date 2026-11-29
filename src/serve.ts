@@ -31,7 +31,8 @@ export async function serve(config: Config, db: Db): Promise<{ app: App; url: st
     app.maintenance().catch((err) => log.error('maintenance_failed', { errorType: errorType(err) }));
   }, 30_000);
   // Telegram is polled (one server per bot); WhatsApp arrives at /channels/whatsapp.
-  app.telegram?.start();
+  await app.chatSettings.refresh();
+  app.chatSettings.startPolling();
   await server.listen({ host: config.host, port: config.port });
   log.info('started', { mode: config.mode, port: config.port });
   return {
@@ -39,7 +40,7 @@ export async function serve(config: Config, db: Db): Promise<{ app: App; url: st
     url: `http://${config.host}:${config.port}`,
     stop: async () => {
       clearInterval(maintenance);
-      await app.telegram?.stop();
+      await app.chatSettings.stopPolling();
       await server.close();
       await app.live.closeAll();
       await app.apps.stopAll();

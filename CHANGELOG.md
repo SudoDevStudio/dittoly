@@ -11,6 +11,13 @@ read the entry before upgrading.
 
 ## Unreleased
 
+- **Telegram and WhatsApp, set up by an admin and sending notifications.** An admin sets the organization's
+  Telegram bot and WhatsApp number on the Admin page (keys stored encrypted, never shown again; no restart).
+  Linked chats now get every notification, whatever started the run, and a sign-off or a teammate's request
+  comes with a Yes that approves it. WhatsApp follows Meta's current API: v27.0, people known by their
+  business-scoped user ID (for those with a username), and an approved template for notifications after the
+  24-hour window.
+
 - **Choose when a Flow runs.** Next to **Run now**, on the Run page and the Flow page, **Choose when…** offers: once
   at a date and time, once a bit later (in an hour, tonight, tomorrow, next Monday), on a repeat picked in words
   (every hour, day, weekday, week or month, or cron) with its next runs shown first, when something happens (a

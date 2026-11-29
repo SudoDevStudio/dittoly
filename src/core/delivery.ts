@@ -6,6 +6,7 @@ import type { Cipher } from './crypto.js';
 import type { TeamChannels } from './channels.js';
 import { errorType, log } from './log.js';
 import type { NotificationKind } from './notify.js';
+import type { ChatChannels } from '../channels/chat.js';
 
 /**
  * Delivery of notifications by email, Slack and Teams. A message names what
@@ -86,6 +87,8 @@ export interface DeliveryChannels {
   teamsPersonal?: { cipher: Cipher; fetchFn: FetchLike };
   /** Teams' own channels (module actions). Where a team has any, they replace the channels above. */
   teamChannels?: TeamChannels;
+  /** Members' own linked Telegram and WhatsApp chats; they get every notification, also where team channels apply. */
+  chat?: ChatChannels;
 }
 
 export const teamsWebhookAad = (memberId: string) => `teams-webhook:${memberId}`;
@@ -93,6 +96,7 @@ export const teamsWebhookAad = (memberId: string) => `teams-webhook:${memberId}`
 interface Pending {
   kind: NotificationKind;
   run_id: string | null;
+  step_id: string | null;
   delegation_id: string | null;
   plan_id: string | null;
   flow_id: string | null;
@@ -110,6 +114,7 @@ interface Pending {
   notify_slack: boolean;
   notify_teams: boolean;
   notify_team_channels: boolean;
+  notify_chat: boolean;
   disabled: boolean;
 }
 
@@ -128,30 +133,46 @@ export class NotificationDelivery {
   ) {}
 
   async deliver(notificationId: string): Promise<void> {
-    const { mailer, slack, teams, teamsPersonal, teamChannels } = this.channels;
-    if (!mailer && !slack && !teams && !teamsPersonal && !teamChannels) return;
+    const { mailer, slack, teams, teamsPersonal, teamChannels, chat } = this.channels;
+    if (!mailer && !slack && !teams && !teamsPersonal && !teamChannels && !chat?.senders.size) return;
     const { rows } = await this.db.query<Pending>(
-      `SELECT n.kind, n.run_id, n.delegation_id, n.plan_id, n.flow_version_id, n.emailed_at,
+      `SELECT n.kind, n.run_id, n.step_id, n.delegation_id, n.plan_id, n.flow_version_id, n.emailed_at,
               (SELECT v.flow_id FROM flow_versions v WHERE v.id = n.flow_version_id) AS flow_id, n.slack_at, n.teams_at,
               m.id AS member_id, m.handle, m.display_name, m.email, m.slack_user_id, m.teams_webhook_enc,
-              m.notify_email, m.notify_slack, m.notify_teams, m.notify_team_channels, m.disabled
+              m.notify_email, m.notify_slack, m.notify_teams, m.notify_team_channels, m.notify_chat, m.disabled
        FROM notifications n JOIN members m ON m.id = n.member_id WHERE n.id = $1`,
       [notificationId],
     );
     const n = rows[0];
-    if (!n || n.disabled || PORTAL_ONLY.has(n.kind)) return;
+    if (!n || n.disabled) return;
     const path = n.delegation_id ? `/delegations/${n.delegation_id}` : n.run_id ? `/runs/${n.run_id}` : n.plan_id ? `/plans/${n.plan_id}` : n.flow_id ? `/flows/${n.flow_id}` : '/';
     let text = TEXT[n.kind] ?? 'There is something new for you in Dittoly.';
     const more = this.detail ? await this.detail({ kind: n.kind, flowVersionId: n.flow_version_id, runId: n.run_id }).catch(() => null) : null;
     if (more) text = `${text} ${more}`;
     const url = `${this.publicUrl}${path}`;
 
+    // A chat on the person's own phone: every notification, finished runs included. A failure is
+    // retried with the job, after the other channels have had their turn.
+    let chatFailed: unknown = null;
+    if (chat?.senders.size && n.notify_chat) {
+      await chat
+        .notify({ id: notificationId, memberId: n.member_id, kind: n.kind, text, url, runId: n.run_id, stepId: n.step_id, delegationId: n.delegation_id })
+        .catch((err: unknown) => (chatFailed = err));
+    }
+    if (PORTAL_ONLY.has(n.kind)) {
+      if (chatFailed) throw chatFailed;
+      return;
+    }
+
     // The team the notification is about (its run's), else the member's default team.
     if (teamChannels) {
       const team = await this.teamFor(n);
       const list = team ? await teamChannels.forTeam(team) : [];
       if (list.length) {
-        if (!n.notify_team_channels) return;
+        if (!n.notify_team_channels) {
+          if (chatFailed) throw chatFailed;
+          return;
+        }
         const sent = new Set(
           (await this.db.query<{ channel_id: string }>(`SELECT channel_id FROM notification_channel_deliveries WHERE notification_id = $1`, [notificationId])).rows.map((r) => r.channel_id),
         );
@@ -165,7 +186,7 @@ export class NotificationDelivery {
             channelFailed = err;
           }
         }
-        if (channelFailed) throw channelFailed; // retried; channels that already went out are skipped
+        if (channelFailed ?? chatFailed) throw channelFailed ?? chatFailed; // retried; channels that already went out are skipped
         return;
       }
     }
@@ -221,7 +242,7 @@ export class NotificationDelivery {
     } else if (teams && !n.teams_at && n.notify_teams) {
       await attempt('teams', 'teams_at', () => teams.send(n.display_name ?? n.handle, { text, url }));
     }
-    if (failed) throw failed; // the job is retried; channels that already went out are skipped
+    if (failed ?? chatFailed) throw failed ?? chatFailed; // the job is retried; channels that already went out are skipped
   }
 
   private async teamFor(n: Pending): Promise<string | null> {

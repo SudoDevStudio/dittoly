@@ -69,7 +69,7 @@ export interface Config {
   /** Commands from Telegram (a bot from @BotFather; polled, no public address needed). */
   telegram: { botToken: string } | null;
   /** Commands from WhatsApp (WhatsApp Business Cloud API; needs a public https address for its webhook). */
-  whatsapp: { token: string; phoneNumberId: string; number: string; appSecret: string; verifyToken: string; apiVersion: string } | null;
+  whatsapp: { token: string; phoneNumberId: string; number: string; appSecret: string; verifyToken: string; apiVersion: string; template?: { name: string; language: string } | null } | null;
   oidc: { issuer: string; clientId: string; clientSecret: string | undefined; allowedDomains: string[] } | null;
   /** How many runs the background worker works on at once (DITTOLY_RUN_WORKERS; 2 shared, 1 local). */
   runWorkers?: number;
@@ -133,7 +133,10 @@ const envSchema = z.object({
   DITTOLY_WHATSAPP_NUMBER: z.string().regex(/^\d{6,15}$/, 'must be the business phone number in digits with country code, e.g. 4915112345678').optional(),
   DITTOLY_WHATSAPP_APP_SECRET: z.string().min(16).optional(),
   DITTOLY_WHATSAPP_VERIFY_TOKEN: z.string().min(16).optional(),
-  DITTOLY_WHATSAPP_API_VERSION: z.string().regex(/^v\d+\.\d+$/, 'like v26.0').default('v26.0'),
+  DITTOLY_WHATSAPP_API_VERSION: z.string().regex(/^v\d+\.\d+$/, 'like v27.0').default('v27.0'),
+  /** An approved utility template with one body parameter ({{1}}), for notifications after the 24-hour window. */
+  DITTOLY_WHATSAPP_TEMPLATE: z.string().regex(/^[a-z0-9_]{1,512}$/, 'the template name: lower case, digits and _').optional(),
+  DITTOLY_WHATSAPP_TEMPLATE_LANGUAGE: z.string().regex(/^[a-z]{2,3}(_[A-Z]{2})?$/, 'a language code, e.g. en or en_US').default('en'),
   DITTOLY_EMAIL_FROM: z.string().default('Dittoly <dittoly@localhost>'),
   DITTOLY_OIDC_ISSUER: z.string().url().optional(),
   DITTOLY_OIDC_CLIENT_ID: z.string().optional(),
@@ -282,6 +285,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv?: string[]
       appSecret: e.DITTOLY_WHATSAPP_APP_SECRET!,
       verifyToken: e.DITTOLY_WHATSAPP_VERIFY_TOKEN!,
       apiVersion: e.DITTOLY_WHATSAPP_API_VERSION,
+      template: e.DITTOLY_WHATSAPP_TEMPLATE ? { name: e.DITTOLY_WHATSAPP_TEMPLATE, language: e.DITTOLY_WHATSAPP_TEMPLATE_LANGUAGE } : null,
     };
   }
   if (e.DITTOLY_OIDC_ISSUER || e.DITTOLY_OIDC_CLIENT_ID) {

@@ -105,10 +105,18 @@ function ChatLinks({ onLinked }: { onLinked: () => void }) {
   return (
     <div className="chat-links">
       <h3>Chat apps</h3>
-      <p className="muted">Write the same commands in a private chat with the organization's bot. Questions that change something come with Yes / No buttons.</p>
+      <p className="muted">Write the same commands in a private chat with the organization's bot. Questions that change something come with Yes / No buttons. Linked chats also get your notifications: a run that finished or failed, and sign-offs with a Yes that approves them.</p>
       <div className="row">
         {channels.data.telegram ? <button type="button" disabled={act.busy} onClick={() => start('telegram')}><Icon name="plus" size={15} />Connect Telegram</button> : null}
         {channels.data.whatsapp ? <button type="button" disabled={act.busy} onClick={() => start('whatsapp')}><Icon name="plus" size={15} />Connect WhatsApp</button> : null}
+      </div>
+      <div className="row">
+        {(['telegram', 'whatsapp'] as const).filter((c) => channels.data![c]).map((c) => (
+          <button key={c} type="button" className="ghost" disabled={act.busy} title="Sends a test message to the chats you linked"
+            onClick={() => act.run(() => post<{ results: string[] }>('/me/chat-test', { channel: c }), (r) => (r.results.every((x) => x === 'sent') ? 'Test message sent' : `Not sent: ${r.results.filter((x) => x !== 'sent').join(', ').replace(/_/g, ' ')}`))}>
+            Send a test to my {c === 'telegram' ? 'Telegram' : 'WhatsApp'}
+          </button>
+        ))}
       </div>
       {link ? (
         <p role="status">
