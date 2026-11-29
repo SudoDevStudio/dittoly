@@ -52,6 +52,8 @@ export interface Config {
   browserPath?: string | undefined;
   host: string;
   port: number;
+  /** Prometheus metrics on a port of their own (never the portal's); unset: off. */
+  metrics?: { host: string; port: number } | undefined;
   retry: { autoRetries: number; backoffMs: number };
   webhook: { toleranceSeconds: number; rateLimitPerMinute: number };
   delegationTtlHours: number;
@@ -145,6 +147,10 @@ const envSchema = z.object({
   // A host name or IP address to listen on (0.0.0.0: every address); no scheme or port.
   HOST: z.string().regex(/^(\[?[0-9a-fA-F:]+\]?|[A-Za-z0-9.-]+)$/, 'a host name or IP address, like 0.0.0.0').default('127.0.0.1'),
   PORT: z.coerce.number().int().positive().default(8080),
+  /** Prometheus metrics at http://<DITTOLY_METRICS_HOST>:<port>/metrics; unset: off. */
+  DITTOLY_METRICS_PORT: z.coerce.number().int().min(1).max(65535).optional(),
+  /** Where the metrics listen; only this machine by default. */
+  DITTOLY_METRICS_HOST: z.string().regex(/^(\[?[0-9a-fA-F:]+\]?|[A-Za-z0-9.-]+)$/, 'a host name or IP address').default('127.0.0.1'),
 });
 
 /**
@@ -251,6 +257,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv?: string[]
     browserPath: e.DITTOLY_BROWSER_PATH,
     host: e.HOST.replace(/^\[(.*)\]$/, '$1'),
     port: e.PORT,
+    metrics: e.DITTOLY_METRICS_PORT ? { host: e.DITTOLY_METRICS_HOST.replace(/^\[(.*)\]$/, '$1'), port: e.DITTOLY_METRICS_PORT } : undefined,
     retry: { autoRetries: 2, backoffMs: 2000 },
     webhook: { toleranceSeconds: 300, rateLimitPerMinute: 60 },
     delegationTtlHours: 24,

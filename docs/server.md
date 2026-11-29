@@ -238,6 +238,32 @@ Restore into an empty database with `psql`, with the same `DITTOLY_MASTER_KEY` i
 - `GET /ready`: `{ready, checks: {database, migrations, worker, webhookQueue}}`, `503` when the server cannot work.
 - Admin page, "Background work": waiting and failed jobs, the oldest wait, and code sandboxes in use and waited for.
 
+### Metrics
+
+Prometheus metrics are at `http://127.0.0.1:9464/metrics`, on this machine only: `compose.server.yml` publishes the port on `127.0.0.1`, and Caddy never serves it. Point a Prometheus on the same server (or one on the stack's Docker network, at `dittoly:9464`) at it:
+
+```yaml
+scrape_configs:
+  - job_name: dittoly
+    static_configs: [{ targets: ['127.0.0.1:9464'] }]
+```
+
+They are counts and timings, never names, ids or anything a run handled:
+
+| Metric | What |
+| --- | --- |
+| `dittoly_runs_finished_total{status}` | runs that ended (succeeded, failed, cancelled), counted by the server that ended them |
+| `dittoly_runs_active{status}`, `dittoly_runs_waiting{reason}` | runs not finished, and what the waiting ones wait for (a sign-off, a form, a sandbox…), for the whole organization |
+| `dittoly_jobs{state}`, `dittoly_jobs_oldest_wait_seconds`, `dittoly_jobs_processed_total{kind,outcome}`, `dittoly_job_duration_seconds` | the background queue and the work this server did |
+| `dittoly_http_requests_total{method,route,status}`, `dittoly_http_request_duration_seconds` | portal and API requests, by route template (`/api/runs/:id`) |
+| `dittoly_ai_tokens_total{provider,direction}` | AI tokens used |
+| `dittoly_sandbox_slots{state}`, `dittoly_sandbox_waiting_runs` | code sandboxes in use, and runs waiting for one |
+| `dittoly_database_up`, `dittoly_info{version,mode}`, `process_*`, `nodejs_*` | health, version, memory, CPU and event-loop lag |
+
+Worth an alert: `dittoly_database_up == 0`, `dittoly_jobs_oldest_wait_seconds` rising for minutes, `rate(dittoly_runs_finished_total{status="failed"}[15m])` above normal, and `dittoly_runs_waiting{reason="sandbox_busy"}` staying above zero (more `DITTOLY_CODE_SANDBOXES`).
+
+Outside Compose, set `DITTOLY_METRICS_PORT` (off when unset) and, to listen elsewhere than `127.0.0.1`, `DITTOLY_METRICS_HOST`.
+
 ### Settings to tune
 
 | Setting | Default (shared) | What it does |

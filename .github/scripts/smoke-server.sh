@@ -4,8 +4,8 @@
 #
 #   .github/scripts/smoke-server.sh <tag>     runs ghcr.io/sudodevstudio/dittoly:<tag>
 #
-# Checks: every service healthy, /ready says ready, Caddy serves HTTPS, PostgreSQL and RabbitMQ are not reachable
-# from the host, and the first admin can be created. Leaves the stack down either way.
+# Checks: every service healthy, /ready says ready, Caddy serves HTTPS, metrics answer on 127.0.0.1:9464 and not
+# through Caddy, PostgreSQL and RabbitMQ are not reachable from the host, and the first admin can be created. Leaves the stack down either way.
 set -euo pipefail
 tag="${1:?usage: smoke-server.sh <image tag>}"
 cd "$(dirname "$0")/../.."
@@ -38,6 +38,13 @@ echo
 echo "HTTPS through Caddy (its own CA for localhost, hence -k):"
 curl -fsSk https://localhost/health
 echo
+
+echo "Metrics on this machine only:"
+curl -fsS http://127.0.0.1:9464/metrics | grep -E '^dittoly_(info|database_up) ' | tee /dev/stderr | grep -q '^dittoly_database_up 1$'
+if curl -fsSk https://localhost/metrics 2>/dev/null | grep -q '^dittoly_info'; then
+  echo "::error::metrics are served through Caddy"; exit 1
+fi
+echo "Not through Caddy"
 
 for port in 5432 5433 5672; do
   if timeout 2 bash -c "exec 3<>/dev/tcp/127.0.0.1/$port" 2>/dev/null; then
