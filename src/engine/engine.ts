@@ -17,6 +17,7 @@ import { canUseTeam } from '../core/teams.js';
 import { credentialModes, teamSecret, teamStoredServices } from '../core/team-credentials.js';
 import { notify, notifyRole } from '../core/notify.js';
 import { approvalAuthority, notifyApprovers } from '../governance/approvals.js';
+import { metrics } from '../core/metrics.js';
 import type { Vault } from '../core/vault.js';
 import { withTx, type Db, type Queryable, type Tx } from '../db/db.js';
 import { AUTO_APPROVE, secretPhases, secretService, settingsOf, type ActionStep, type AiStep, type AppStep, type BrowseStep, type FixStep, type FlowDefinition, type FlowStep, type FormField, type InputStep, type OptionsSource, type Step, type TableStep } from '../flows/definition.js';
@@ -1458,6 +1459,7 @@ export class Engine {
       run.id,
     ]);
     await this.setRun(tx, run.id, status, null);
+    metrics.runsFinished.inc({ status });
     // Follow-ups read this run's inputs and outputs, so they start before retention clears them.
     if (status !== 'cancelled' && !run.dry) await this.startFollowups(tx, run, status);
     // A child run hands its result to its Super Flow before retention clears it; the parent moves on.

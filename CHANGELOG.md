@@ -17,6 +17,12 @@ read the entry before upgrading.
   organization's key; sent only to the browsers' push services. A phone can also connect by typing a short code,
   which an iPhone's Home Screen app needs.
 
+- **Prometheus metrics** at `127.0.0.1:9464/metrics`, on a port of their own that Caddy never serves: runs finished
+  and waiting, the job queue, requests by route, AI tokens, sandboxes, and the process's health. Counts and timings
+  only.
+
+## 0.1.1 — 2026-11-29
+
 - **Telegram and WhatsApp, set up by an admin and sending notifications.** An admin sets the organization's
   Telegram bot and WhatsApp number on the Admin page (keys stored encrypted, never shown again; no restart).
   Linked chats now get every notification, whatever started the run, and a sign-off or a teammate's request
@@ -28,6 +34,11 @@ read the entry before upgrading.
   at a date and time, once a bit later (in an hour, tonight, tomorrow, next Monday), on a repeat picked in words
   (every hour, day, weekday, week or month, or cron) with its next runs shown first, when something happens (a
   watch), or when another system calls it (a Flow URL). Schedules can now run once (`runAt`) and be removed.
+
+- **Browser steps work on a server that runs in a container** (`compose.server.yml`): the browser's driver is copied
+  where the host's Docker can mount it.
+
+- **Releases are made only when a maintainer asks** (Actions → Release → Run workflow); merging never releases.
 
 ## 0.1.0 — 2026-11-26
 

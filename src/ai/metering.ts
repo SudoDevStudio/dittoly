@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { audit } from '../core/audit.js';
 import { badRequest, forbidden } from '../core/errors.js';
 import { log } from '../core/log.js';
+import { metrics } from '../core/metrics.js';
 import type { Member } from '../core/members.js';
 import { notify } from '../core/notify.js';
 import { assertTeamAdmin, defaultTeamFor } from '../core/teams.js';
@@ -120,6 +121,8 @@ export class MeteredProvider implements AiProvider {
       if (u.model) ctx.tally.model = u.model.slice(0, 100);
     }
     if (u) {
+      metrics.aiTokens.inc({ provider: this.inner.id, direction: 'input' }, u.inputTokens);
+      metrics.aiTokens.inc({ provider: this.inner.id, direction: 'output' }, u.outputTokens);
       await this.db
         .query(
           `INSERT INTO ai_usage (team_id, member_id, purpose, key_owner, provider, model, input_tokens, output_tokens, run_id, step_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,

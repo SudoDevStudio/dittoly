@@ -2,6 +2,7 @@ import { withTx, type Db, type Queryable } from '../db/db.js';
 import { audit } from '../core/audit.js';
 import { forbidden, notFound } from '../core/errors.js';
 import { errorType, log } from '../core/log.js';
+import { metrics } from '../core/metrics.js';
 import type { Member } from '../core/members.js';
 
 /**
@@ -161,7 +162,10 @@ export class Worker {
       if (!(await complete(this.db, job))) log.warn('job_lease_lost', { jobId: job.id, jobKind: job.kind });
       // How long it waited after it was due, and how long it ran.
       log.info('job_done', { jobKind: job.kind, waitMs: Math.max(0, started - new Date(job.runAt).getTime()), durationMs: Date.now() - started });
+      metrics.jobsDone.inc({ kind: job.kind, outcome: 'done' });
+      metrics.jobDuration.observe({ kind: job.kind }, (Date.now() - started) / 1000);
     } catch (err) {
+      metrics.jobsDone.inc({ kind: job.kind, outcome: 'failed' });
       // Leave the job leased; it becomes due again when the lease expires. Only its holder records why.
       log.error('job_failed', { jobId: job.id, jobKind: job.kind, errorType: errorType(err) });
       await this.db.query(`UPDATE jobs SET last_error = $3 WHERE id = $1 AND lease_token = $2`, [job.id, job.token, errorType(err).slice(0, 100)]).catch(() => undefined);

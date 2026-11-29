@@ -29,9 +29,13 @@ services:
       # Module code is written here and mounted into sandbox containers by the host's Docker,
       # so the path must be the same inside this container and on the host.
       TMPDIR: /tmp/dittoly-sandbox
-    # Only this machine can reach it directly (for `curl http://127.0.0.1:8080/ready`); everyone else comes through Caddy.
+      # Prometheus metrics on their own port, which Caddy never serves (docs/server.md#metrics).
+      DITTOLY_METRICS_PORT: 9464
+      DITTOLY_METRICS_HOST: 0.0.0.0
+    # Only this machine can reach it directly (for `curl http://127.0.0.1:8080/ready` and the metrics); everyone else comes through Caddy.
     ports:
       - "127.0.0.1:8080:8080"
+      - "127.0.0.1:9464:9464"
     volumes:
       # Lets Dittoly start sandbox containers. This is root-equivalent access to the host: give Dittoly a host of its own.
       - /var/run/docker.sock:/var/run/docker.sock

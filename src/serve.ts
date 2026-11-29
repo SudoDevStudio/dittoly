@@ -4,6 +4,7 @@ import type { Config } from './config.js';
 import { errorType, log } from './core/log.js';
 import { migrate, type Db } from './db/db.js';
 import { heartbeat } from './engine/sandbox-housekeeping.js';
+import { startMetricsServer } from './core/metrics.js';
 
 /** Migrate, build, start the worker and maintenance loop, and listen. Shared by `npm start` and the local launcher. */
 export async function serve(config: Config, db: Db): Promise<{ app: App; url: string; stop: () => Promise<void> }> {
@@ -34,12 +35,18 @@ export async function serve(config: Config, db: Db): Promise<{ app: App; url: st
   await app.chatSettings.refresh();
   app.chatSettings.startPolling();
   await server.listen({ host: config.host, port: config.port });
+  // Metrics on their own port, so a proxy in front of the portal never serves them.
+  const metricsServer = config.metrics
+    ? await startMetricsServer({ ...config.metrics, db, mode: config.mode, codeSandboxes: config.codeSandboxes ?? 1 })
+    : null;
+  if (config.metrics) log.info('metrics_listening', { port: config.metrics.port });
   log.info('started', { mode: config.mode, port: config.port });
   return {
     app,
     url: `http://${config.host}:${config.port}`,
     stop: async () => {
       clearInterval(maintenance);
+      await new Promise<void>((r) => (metricsServer ? metricsServer.close(() => r()) : r()));
       await app.chatSettings.stopPolling();
       await server.close();
       await app.live.closeAll();
