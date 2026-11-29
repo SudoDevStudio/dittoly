@@ -16,7 +16,7 @@ export const OWNER_PREFIX = SANDBOX_OWNER.slice(0, 8);
 export const ownerLabels = (): string[] => ['--label', 'dittoly.sandbox=1', '--label', `dittoly.owner=${SANDBOX_OWNER}`];
 
 /** The temporary folders the sweep knows: dty-<kind>-<owner prefix>-<random>. */
-export const SANDBOX_DIR_KINDS = ['fix', 'app', 'env', 'sbx'] as const;
+export const SANDBOX_DIR_KINDS = ['fix', 'app', 'env', 'sbx', 'brw'] as const;
 export function sandboxTempDir(kind: (typeof SANDBOX_DIR_KINDS)[number]): Promise<string> {
   return mkdtemp(path.join(tmpdir(), `dty-${kind}-${OWNER_PREFIX}-`));
 }
