@@ -1,0 +1,16 @@
+{
+  "name": "Dittoly",
+  "short_name": "Dittoly",
+  "description": "Run approved Flows, approve sign-offs and get told when runs finish.",
+  "id": "/m",
+  "start_url": "/m",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#041424",
+  "theme_color": "#041424",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

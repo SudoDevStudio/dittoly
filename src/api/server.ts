@@ -227,8 +227,8 @@ export function buildServer(app: App, options: { webRoot?: string } = {}): Fasti
 
       api.get('/me', async (req) => me(req));
       api.get('/me/settings', async (req) => {
-        const { rows } = await app.db.query<{ notify_email: boolean; notify_slack: boolean; notify_teams: boolean; notify_team_channels: boolean; notify_chat: boolean; email: string | null; teams_personal: boolean }>(
-          `SELECT notify_email, notify_slack, notify_teams, notify_team_channels, notify_chat, email, teams_webhook_enc IS NOT NULL AS teams_personal FROM members WHERE id = $1`,
+        const { rows } = await app.db.query<{ notify_email: boolean; notify_slack: boolean; notify_teams: boolean; notify_team_channels: boolean; notify_chat: boolean; notify_push: boolean; email: string | null; teams_personal: boolean }>(
+          `SELECT notify_email, notify_slack, notify_teams, notify_team_channels, notify_chat, notify_push, email, teams_webhook_enc IS NOT NULL AS teams_personal FROM members WHERE id = $1`,
           [me(req).id],
         );
         const r = rows[0]!;
@@ -247,6 +247,12 @@ export function buildServer(app: App, options: { webRoot?: string } = {}): Fasti
           /** Messages in the member's linked Telegram and WhatsApp chats. */
           chatNotifications: r.notify_chat,
           chatConfigured: app.telegram !== null || app.whatsapp !== null,
+          /** Push messages to the member's connected phones that turned them on. */
+          pushNotifications: r.notify_push,
+          pushPhones: (await app.db.query<{ n: number }>(
+            `SELECT count(DISTINCT s.device_id)::int AS n FROM push_subscriptions s JOIN devices d ON d.id = s.device_id WHERE d.member_id = $1 AND d.revoked_at IS NULL AND d.expires_at > now()`,
+            [me(req).id],
+          )).rows[0]!.n,
         };
       });
       api.put('/me/settings', async (req, reply) => {
@@ -258,6 +264,7 @@ export function buildServer(app: App, options: { webRoot?: string } = {}): Fasti
               teamsNotifications: z.boolean().optional(),
               teamChannelNotifications: z.boolean().optional(),
               chatNotifications: z.boolean().optional(),
+              pushNotifications: z.boolean().optional(),
               /** The member's own Teams Workflows webhook URL; null removes it. */
               teamsWebhookUrl: z
                 .string()
@@ -278,9 +285,9 @@ export function buildServer(app: App, options: { webRoot?: string } = {}): Fasti
         }
         await app.db.query(
           `UPDATE members SET notify_email = COALESCE($2, notify_email), notify_slack = COALESCE($3, notify_slack), notify_teams = COALESCE($4, notify_teams),
-             notify_team_channels = COALESCE($5, notify_team_channels), notify_chat = COALESCE($6, notify_chat)
+             notify_team_channels = COALESCE($5, notify_team_channels), notify_chat = COALESCE($6, notify_chat), notify_push = COALESCE($7, notify_push)
            WHERE id = $1`,
-          [me(req).id, body.emailNotifications ?? null, body.slackNotifications ?? null, body.teamsNotifications ?? null, body.teamChannelNotifications ?? null, body.chatNotifications ?? null],
+          [me(req).id, body.emailNotifications ?? null, body.slackNotifications ?? null, body.teamsNotifications ?? null, body.teamChannelNotifications ?? null, body.chatNotifications ?? null, body.pushNotifications ?? null],
         );
         return reply.status(204).send();
       });
@@ -1119,6 +1126,16 @@ export function buildServer(app: App, options: { webRoot?: string } = {}): Fasti
       api.get('/m/inbox', async (req) => {
         deviceOf(req);
         return app.deviceCommands.inbox(me(req));
+      });
+      // Web Push to this phone: the server's public key, and turning it on or off.
+      api.get('/m/push', async (req) => app.webPush.status(deviceOf(req)));
+      api.put('/m/push', async (req, reply) => {
+        await app.webPush.subscribe(deviceOf(req), me(req).id, req.body);
+        return reply.status(204).send();
+      });
+      api.delete('/m/push', async (req, reply) => {
+        await app.webPush.unsubscribe(deviceOf(req), me(req).id);
+        return reply.status(204).send();
       });
 
       // ---- Flow URLs (management; the token is shown once on create and rotate)

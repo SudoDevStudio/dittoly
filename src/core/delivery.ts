@@ -7,6 +7,7 @@ import type { TeamChannels } from './channels.js';
 import { errorType, log } from './log.js';
 import type { NotificationKind } from './notify.js';
 import type { ChatChannels } from '../channels/chat.js';
+import type { WebPush } from '../devices/push.js';
 
 /**
  * Delivery of notifications by email, Slack and Teams. A message names what
@@ -89,6 +90,8 @@ export interface DeliveryChannels {
   teamChannels?: TeamChannels;
   /** Members' own linked Telegram and WhatsApp chats; they get every notification, also where team channels apply. */
   chat?: ChatChannels;
+  /** Push to members' connected phones (Web Push); like chats, every notification. */
+  push?: WebPush;
 }
 
 export const teamsWebhookAad = (memberId: string) => `teams-webhook:${memberId}`;
@@ -115,6 +118,7 @@ interface Pending {
   notify_teams: boolean;
   notify_team_channels: boolean;
   notify_chat: boolean;
+  notify_push: boolean;
   disabled: boolean;
 }
 
@@ -133,13 +137,13 @@ export class NotificationDelivery {
   ) {}
 
   async deliver(notificationId: string): Promise<void> {
-    const { mailer, slack, teams, teamsPersonal, teamChannels, chat } = this.channels;
-    if (!mailer && !slack && !teams && !teamsPersonal && !teamChannels && !chat?.senders.size) return;
+    const { mailer, slack, teams, teamsPersonal, teamChannels, chat, push } = this.channels;
+    if (!mailer && !slack && !teams && !teamsPersonal && !teamChannels && !chat?.senders.size && !push) return;
     const { rows } = await this.db.query<Pending>(
       `SELECT n.kind, n.run_id, n.step_id, n.delegation_id, n.plan_id, n.flow_version_id, n.emailed_at,
               (SELECT v.flow_id FROM flow_versions v WHERE v.id = n.flow_version_id) AS flow_id, n.slack_at, n.teams_at,
               m.id AS member_id, m.handle, m.display_name, m.email, m.slack_user_id, m.teams_webhook_enc,
-              m.notify_email, m.notify_slack, m.notify_teams, m.notify_team_channels, m.notify_chat, m.disabled
+              m.notify_email, m.notify_slack, m.notify_teams, m.notify_team_channels, m.notify_chat, m.notify_push, m.disabled
        FROM notifications n JOIN members m ON m.id = n.member_id WHERE n.id = $1`,
       [notificationId],
     );
@@ -158,6 +162,11 @@ export class NotificationDelivery {
       await chat
         .notify({ id: notificationId, memberId: n.member_id, kind: n.kind, text, url, runId: n.run_id, stepId: n.step_id, delegationId: n.delegation_id })
         .catch((err: unknown) => (chatFailed = err));
+    }
+    if (push && n.notify_push) {
+      await push
+        .notify({ id: notificationId, memberId: n.member_id, kind: n.kind, text, url, runId: n.run_id, stepId: n.step_id, delegationId: n.delegation_id })
+        .catch((err: unknown) => (chatFailed ??= err));
     }
     if (PORTAL_ONLY.has(n.kind)) {
       if (chatFailed) throw chatFailed;

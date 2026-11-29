@@ -19,6 +19,21 @@ Give Dittoly commands from your phone, or from Meta glasses paired to it, withou
 - `127.0.0.1` or `localhost` only works on the computer itself. Start Dittoly with `npm start -- --host=0.0.0.0` (or `HOST=0.0.0.0` in `.env`): the QR code then uses the computer's network address, even if the portal is open on localhost. Or use a tunnel. The phone must be on the same network. The pairing screen warns when the code cannot work.
 - **Voice needs https.** Browsers only let a page use the microphone on https (or localhost). On a plain-http address the phone page still works, but you type, or use the keyboard's dictation.
 
+### Install it as an app, and get notifications
+
+The phone page can be installed and send notifications (Web Push), with no app store and no chat app:
+
+1. **Install it.** Android (Chrome): the browser offers *Install app*, or menu → *Add to Home screen*. iPhone (iOS 16.4 or later): Share → **Add to Home Screen**.
+2. **Connect the installed app.** An app on an iPhone's Home Screen keeps its own sign-in, apart from Safari, so connect it there: under the QR code, Dittoly shows a code like `K7Q4-MZ9T-X2AB`; type it in the app (*Or type the code shown under it*). It works once, for 2 minutes, and a few tries a minute.
+3. **Turn on notifications** in the app. The phone asks for permission.
+
+Then the phone is told what you would see in the portal's inbox: a run that finished, failed or paused, a sign-off or a form waiting for you, a teammate's request.
+- **A sign-off** comes with **Approve** (Android and desktop) as well as **Open**: Approve signs it off as you, with the same checks as the portal, from this phone only, for 12 hours. On an iPhone, notifications have no buttons: tapping one opens the app with **Yes / No** waiting.
+- Each message is a sentence, never run data. It is encrypted to the phone's own keys (RFC 8291) and signed with the organization's key (VAPID, RFC 8292), so the push service in between (Google, Apple, Mozilla or Microsoft) can neither read nor forge it.
+- Turn it off in the app (*Notifications on · Turn off*), or for all your phones under **My credentials → Notifications**. Disconnecting the phone stops it too.
+
+**Needs:** Dittoly on **https** (browsers allow notifications only there), and the server able to reach the push services: `fcm.googleapis.com` (Chrome, Android, Edge on Android), `web.push.apple.com` (Safari), `updates.push.services.mozilla.com` (Firefox) and `*.notify.windows.com` (Edge on Windows). Dittoly sends only to these, never to another address a phone gives. The organization's push key is made once, kept encrypted, and shared by all its servers.
+
 ## What a phone can do
 
 A phone's session is separate from your browser session and limited to commands. It cannot:

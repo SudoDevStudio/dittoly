@@ -11,6 +11,12 @@ read the entry before upgrading.
 
 ## Unreleased
 
+- **The phone page as an app, with notifications.** Install it on the Home Screen and turn on notifications (Web
+  Push): runs that finished or failed, sign-offs and forms waiting, teammates' requests. A sign-off comes with
+  **Approve** (Android, desktop) or opens with Yes / No (iPhone). Encrypted to the phone and signed with the
+  organization's key; sent only to the browsers' push services. A phone can also connect by typing a short code,
+  which an iPhone's Home Screen app needs.
+
 - **Prometheus metrics** at `127.0.0.1:9464/metrics`, on a port of their own that Caddy never serves: runs finished
   and waiting, the job queue, requests by route, AI tokens, sandboxes, and the process's health. Counts and timings
   only.

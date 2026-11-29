@@ -92,10 +92,113 @@ export function MobileApp() {
         <header className="mobile-head"><span className="brand-mark"><Icon name="terminal" size={20} /></span><strong>Dittoly</strong></header>
         {error ? <p className="error" role="alert">{error}</p> : null}
         <p>To connect this phone, open Dittoly on your computer, go to <strong>My credentials → Phone, glasses & chat apps</strong>, choose <strong>Connect a phone</strong>, and scan the code with this phone's camera.</p>
+        <TypedCode onPaired={() => location.reload()} />
       </main>
     );
   }
   return <Commander me={me} />;
+}
+
+/** Pairing by typing the short code shown under the QR code: an app on an iPhone's Home Screen keeps its own sign-in. */
+function TypedCode({ onPaired }: { onPaired: () => void }) {
+  const [code, setCode] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  return (
+    <form
+      className="mobile-code"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        setError(null);
+        const res = await fetch('/auth/device/pair', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json', 'x-dittoly-request': '1' }, body: JSON.stringify({ code: code.trim(), name: deviceName() }) }).catch(() => null);
+        setBusy(false);
+        if (res?.ok) return onPaired();
+        const body = (await res?.json().catch(() => ({})) ?? {}) as { error?: string; detail?: string };
+        setError(body.error === 'rate_limited' ? 'Too many tries. Wait a minute.' : (body.detail ?? 'This code did not work. Show a new one in Dittoly.'));
+      }}
+    >
+      <label htmlFor="pair-code">Or type the code shown under it</label>
+      <div className="row">
+        <input id="pair-code" value={code} autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} placeholder="XXXX-XXXX-XXXX" onChange={(e) => setCode(e.target.value)} />
+        <button type="submit" className="primary" disabled={busy || code.replace(/[\s-]/g, '').length < 12}>Connect</button>
+      </div>
+      {error ? <p className="error" role="alert">{error}</p> : null}
+    </form>
+  );
+}
+
+const urlKey = (key: string) => {
+  const pad = '='.repeat((4 - (key.length % 4)) % 4);
+  const raw = atob((key + pad).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+};
+const standalone = () => matchMedia?.('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
+
+/**
+ * Notifications on this phone (Web Push): the browser asks for permission, gives an address at its push
+ * service, and the server sends to it. On an iPhone this needs the app added to the Home Screen first.
+ */
+function PushControl() {
+  const [state, setState] = useState<'unknown' | 'unsupported' | 'install-first' | 'off' | 'on' | 'blocked'>('unknown');
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return setState(isIos() && !standalone() ? 'install-first' : 'unsupported');
+    navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+    if (!('PushManager' in window) || !('Notification' in window)) return setState(isIos() && !standalone() ? 'install-first' : 'unsupported');
+    if (Notification.permission === 'denied') return setState('blocked');
+    api<{ subscribed: boolean }>('/m/push').then((r) => setState(r.subscribed ? 'on' : 'off')).catch(() => setState('off'));
+  }, []);
+
+  const turnOn = async () => {
+    setBusy(true);
+    setNote(null);
+    try {
+      // Asked in answer to a tap: browsers (Safari above all) only allow that.
+      if ((await Notification.requestPermission()) !== 'granted') return setState('blocked');
+      const { publicKey } = await api<{ publicKey: string }>('/m/push');
+      const reg = await navigator.serviceWorker.ready;
+      const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlKey(publicKey) }));
+      await api('/m/push', { method: 'PUT', body: sub.toJSON() });
+      setState('on');
+      setNote('Notifications are on. You will be told when runs finish and when a sign-off waits for you.');
+    } catch (err) {
+      setNote(describeError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const turnOff = async () => {
+    setBusy(true);
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      await (await reg.pushManager.getSubscription())?.unsubscribe();
+      await api('/m/push', { method: 'DELETE' });
+      setState('off');
+    } catch (err) {
+      setNote(describeError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (state === 'unknown' || state === 'unsupported') return null;
+  return (
+    <div className="mobile-push" aria-label="Notifications">
+      {state === 'install-first' ? (
+        <p className="muted">For notifications on this iPhone, add Dittoly to the Home Screen (Share → <strong>Add to Home Screen</strong>), open it from there, and connect it with the code.</p>
+      ) : state === 'blocked' ? (
+        <p className="muted">Notifications are blocked for this page. Allow them in the browser&apos;s site settings, then reload.</p>
+      ) : state === 'on' ? (
+        <button type="button" className="ghost" disabled={busy} onClick={() => void turnOff()}><Icon name="bell" size={16} />Notifications on · Turn off</button>
+      ) : (
+        <button type="button" disabled={busy} onClick={() => void turnOn()}><Icon name="bell" size={16} />Turn on notifications</button>
+      )}
+      {note ? <p className="muted" role="status">{note}</p> : null}
+    </div>
+  );
 }
 
 function Commander({ me }: { me: Me }) {
@@ -129,9 +232,22 @@ function Commander({ me }: { me: Me }) {
     endRef.current?.scrollIntoView({ block: 'end' });
   }, [lines, pending]);
 
-  // Start by saying what is waiting.
+  // Start by saying what is waiting. A notification opened here brings its Yes along (#offer=…&s=…), also
+  // when this page is already open (the notification then only changes the address's hash).
   useEffect(() => {
-    api<Reply>('/m/inbox').then((r) => setLines([{ who: 'dittoly', text: `Hi ${me.handle}. ${r.say}` }])).catch(() => undefined);
+    const fromNotification = () => {
+      const h = new URLSearchParams(location.hash.slice(1));
+      const offer = h.get('offer');
+      if (!offer || !/^[0-9a-f-]{36}$/.test(offer)) return false;
+      const summary = (h.get('s') ?? 'Approve it?').slice(0, 300);
+      history.replaceState(null, '', '/m');
+      setPending({ id: offer, summary });
+      setLines((l) => [...l, { who: 'dittoly', text: summary }]);
+      return true;
+    };
+    if (!fromNotification()) api<Reply>('/m/inbox').then((r) => setLines([{ who: 'dittoly', text: `Hi ${me.handle}. ${r.say}` }])).catch(() => undefined);
+    window.addEventListener('hashchange', fromNotification);
+    return () => window.removeEventListener('hashchange', fromNotification);
   }, [me.handle]);
 
   // Runs started or touched from here: say when they finish (or need you).
@@ -229,6 +345,7 @@ function Commander({ me }: { me: Me }) {
         <span className="muted">{me.handle}</span>
         <label className="speak-toggle"><input type="checkbox" checked={speak} onChange={(e) => setSpeak(e.target.checked)} /> Speak</label>
       </header>
+      <PushControl />
       <ol className="mobile-lines" aria-live="polite">
         {lines.map((l, i) => <li key={i} className={`mobile-line ${l.who}`}>{l.text}</li>)}
       </ol>

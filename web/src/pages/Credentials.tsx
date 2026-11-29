@@ -24,8 +24,10 @@ interface Settings {
   teamChannelNotifications: boolean;
   chatNotifications: boolean;
   chatConfigured: boolean;
+  pushNotifications: boolean;
+  pushPhones: number;
 }
-type Channel = 'emailNotifications' | 'slackNotifications' | 'teamsNotifications' | 'teamChannelNotifications' | 'chatNotifications';
+type Channel = 'emailNotifications' | 'slackNotifications' | 'teamsNotifications' | 'teamChannelNotifications' | 'chatNotifications' | 'pushNotifications';
 
 export function Credentials() {
   const list = useLoad(() => api<Cred[]>('/me/credentials'));
@@ -170,6 +172,7 @@ export function Credentials() {
               ['teamsNotifications', settings.data.teamsConfigured || settings.data.teamsPersonal, settings.data.teamsPersonal ? 'Post in my own Teams chat' : "Post in the team's Teams channel, with my name"],
               ['teamChannelNotifications', true, "Send through my teams' own notification channels (set up on the Teams page)"],
               ['chatNotifications', settings.data.chatConfigured, 'Message my linked Telegram and WhatsApp chats (sign-offs come with a Yes button)'],
+              ['pushNotifications', settings.data.pushPhones > 0, `Notify my connected phone${settings.data.pushPhones > 1 ? 's' : ''} (sign-offs come with an Approve button)`],
             ] as [Channel, boolean, string][]
           )
             .filter(([, configured]) => configured)

@@ -49,6 +49,7 @@ import { ChatChannels } from './channels/chat.js';
 import type { TelegramBot } from './channels/telegram.js';
 import type { WhatsApp } from './channels/whatsapp.js';
 import { ChatSettings } from './channels/settings.js';
+import { WebPush } from './devices/push.js';
 import { sealAudit } from './governance/audit-chain.js';
 import { sweepReviews } from './governance/reviews.js';
 import { pruneAutoStopEvents } from './governance/auto-stop.js';
@@ -116,6 +117,8 @@ export interface App {
   chat: ChatChannels;
   /** The organization's Telegram bot and WhatsApp number: an admin's setting, else the configuration. */
   chatSettings: ChatSettings;
+  /** Push to connected phones. */
+  webPush: WebPush;
   readonly telegram: TelegramBot | null;
   readonly whatsapp: WhatsApp | null;
   /** Where the daily audit hash goes. */
@@ -254,10 +257,12 @@ export function buildApp(config: Config, db: Db, overrides: AppOverrides = {}): 
   };
   // Chats call back into the commands, which are built once the app exists.
   const chat = new ChatChannels(db, () => app.deviceCommands);
+  const webPush = new WebPush(db, cipher, chatFetch, config.publicUrl, () => app.deviceCommands);
   const delivery = new NotificationDelivery(
     db,
     {
       chat,
+      push: webPush,
       mailer,
       slack: config.slackBotToken ? new SlackNotifier(config.slackBotToken, chatFetch) : null,
       teams: config.teamsWebhookUrl ? new TeamsNotifier(config.teamsWebhookUrl, chatFetch) : null,
@@ -366,7 +371,7 @@ export function buildApp(config: Config, db: Db, overrides: AppOverrides = {}): 
     await sweep(db, { docker: docker ? undefined : null });
     if (docker) await removeUnusedImages(db, config.sandboxImageTtlHours ?? 24);
   };
-  const app: App = { config, db, cipher, vault, runner, modules, moduleChat, flows, flowChat, marketplace, mcp, mcpOAuth, views, delivery, teamChannels, engine, worker, scheduler, followups, browser, live, apps, plans, endpoints, devices, mcpServer, mcpAuth, undo, tables, flowTests, deviceCommands: undefined as unknown as DeviceCommands, scopes: new ScopeChecker(db, chatFetch, config.insecureHttpHosts), chat, chatSettings, get telegram() { return chatSettings.telegram; }, get whatsapp() { return chatSettings.whatsapp; }, evidence, streams, watches, maintenance, webhooks, webhookQueue, ai, get aiModel() { return aiModel(); }, orgAi, modelChanges, gitSync };
+  const app: App = { config, db, cipher, vault, runner, modules, moduleChat, flows, flowChat, marketplace, mcp, mcpOAuth, views, delivery, teamChannels, engine, worker, scheduler, followups, browser, live, apps, plans, endpoints, devices, mcpServer, mcpAuth, undo, tables, flowTests, deviceCommands: undefined as unknown as DeviceCommands, scopes: new ScopeChecker(db, chatFetch, config.insecureHttpHosts), chat, chatSettings, webPush, get telegram() { return chatSettings.telegram; }, get whatsapp() { return chatSettings.whatsapp; }, evidence, streams, watches, maintenance, webhooks, webhookQueue, ai, get aiModel() { return aiModel(); }, orgAi, modelChanges, gitSync };
   // Commands look up what the person may run and decide, through the same queries the portal uses.
   app.deviceCommands = new DeviceCommands(db, cipher, ai, engine, flows, {
     runnable: (member) => runnableFlows(app, member),

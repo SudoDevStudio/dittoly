@@ -1,3 +1,5 @@
+import { normalizeShortCode, SHORT_CODE } from '../devices/service.js';
+import { takeToken } from '../webhooks/service.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { App } from '../app.js';
 import { audit } from '../core/audit.js';
@@ -130,8 +132,10 @@ export function registerAuthRoutes(server: FastifyInstance, app: App): void {
    */
   server.post<{ Body: { code?: unknown; name?: unknown } }>('/auth/device/pair', async (req, reply) => {
     if (!csrfOk(req)) throw new AppError('csrf_header_missing', 403);
-    const code = typeof req.body?.code === 'string' ? req.body.code : '';
-    if (!/^[A-Za-z0-9_-]{20,64}$/.test(code)) throw new AppError('pairing_code_invalid', 401);
+    const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+    if (!/^[A-Za-z0-9_-]{20,64}$/.test(code) && !SHORT_CODE.test(normalizeShortCode(code))) throw new AppError('pairing_code_invalid', 401);
+    // A typed code is short: a few tries a minute per address keeps guessing out of reach in its 2 minutes.
+    if (!(await takeToken(app.db, `pair:${req.ip}`, 10))) throw new AppError('rate_limited', 429);
     const name = typeof req.body?.name === 'string' ? req.body.name : 'Phone';
     const { token, expiresAt } = await app.devices.pair(code, name);
     reply.setCookie(DEVICE_COOKIE, token, cookieOptions(app, DEVICE_DAYS * 86_400));

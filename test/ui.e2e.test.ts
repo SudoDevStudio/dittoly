@@ -930,6 +930,54 @@ describe.skipIf(!ready)('web portal (browser)', () => {
     expect(browserErrors).toEqual([]);
   }, 90_000);
 
+  it('a phone installed as an app connects by a typed code, turns on notifications, and opens a sign-off from one', async () => {
+    // The app parts: a manifest that starts at the phone page, and the service worker.
+    const manifest = await (await page.request.get(`${base}/manifest.webmanifest`)).json();
+    expect(manifest).toMatchObject({ start_url: '/m', display: 'standalone', icons: expect.arrayContaining([expect.objectContaining({ sizes: '512x512', purpose: 'maskable' })]) });
+    const sw = await page.request.get(`${base}/sw.js`);
+    expect(sw.headers()['content-type']).toMatch(/javascript/);
+    expect(await sw.text()).toContain("addEventListener('push'");
+    expect((await page.request.get(`${base}/icons/icon-192.png`)).headers()['content-type']).toBe('image/png');
+
+    await page.goto(`${base}/credentials`);
+    await page.getByRole('button', { name: 'Connect a phone' }).click();
+    const code = (await page.getByLabel('Code to type').innerText()).trim();
+    expect(code).toMatch(/^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/);
+    await shot(page, 'phone-pairing-code');
+
+    // An Android phone (Chromium has Web Push); its own cookies, as an installed app has.
+    const phoneContext = await browser.newContext({ viewport: { width: 412, height: 915 }, userAgent: 'Mozilla/5.0 (Linux; Android 16; Pixel 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36' });
+    await phoneContext.addInitScript(() => {
+      const scroll = Element.prototype.scrollIntoView;
+      Element.prototype.scrollIntoView = function (this: Element, ...args: Parameters<Element['scrollIntoView']>) {
+        scroll.apply(this, args);
+        return Promise.resolve();
+      } as Element['scrollIntoView'];
+    });
+    const phone = await phoneContext.newPage();
+    phone.on('pageerror', (error) => browserErrors.push(error.message));
+    await phone.goto(`${base}/m`);
+    await phone.getByText(/To connect this phone/).waitFor();
+    await phone.getByLabel('Or type the code shown under it').fill(code.toLowerCase().replace(/-/g, ' '));
+    await phone.getByRole('button', { name: 'Connect' }).click();
+    await phone.getByText(/^Hi me\./).waitFor();
+    await page.locator('.toast-success', { hasText: 'connected' }).waitFor();
+    await phone.getByRole('button', { name: 'Turn on notifications' }).waitFor();
+    expect(await phone.evaluate(async () => (await navigator.serviceWorker.getRegistration('/'))?.active?.scriptURL ?? (await navigator.serviceWorker.ready).active?.scriptURL)).toBe(`${base}/sw.js`);
+    await shot(phone, 'phone-notifications-off');
+
+    // A notification's Yes, opened on the phone: the sign-off waits there with Yes / No.
+    await phone.goto(`${base}/m#offer=6f1c2d3e-0000-4000-8000-0000000000aa&s=${encodeURIComponent('Approve "signoff in Release coordination"?')}`);
+    const confirm = phone.getByRole('group', { name: 'Confirm' });
+    await confirm.getByText('Approve "signoff in Release coordination"?').waitFor();
+    expect(new URL(phone.url()).hash).toBe('');
+    await confirm.getByRole('button', { name: 'Yes' }).click();
+    await phone.getByText('That has expired. Please say it again.').waitFor(); // not a real offer
+    expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await phoneContext.close();
+    expect(browserErrors).toEqual([]);
+  }, 60_000);
+
   it('a paused run says what stopped it and links to the exact fix', async () => {
     await appRef.vault.remove(meRef.id, 'slack');
     const def = { inputs: { type: 'object', properties: {} }, steps: [{ id: 'post', title: 'Post to Slack', type: 'action', module: 'slack@1.0.0', action: 'post_message', input: { channel: '#team', text: 'hi' } }] };
