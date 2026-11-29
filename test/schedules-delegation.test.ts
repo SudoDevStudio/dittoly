@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { nextFireTime } from '../src/engine/scheduler.js';
+import { nextFireTime, runOnceTime, upcomingFireTimes } from '../src/engine/scheduler.js';
 import { approveExampleModules, approvedReleaseFlow, giveAllCredentials, makeWorld, releaseInputs, runStatus, type World } from './helpers.js';
 import { AUTO_STOP_DEFAULTS, setAutoStopSettings } from '../src/governance/auto-stop.js';
 
@@ -69,6 +69,74 @@ describe('scheduled triggers', () => {
     await expect(w.app.scheduler.setEnabled(s.id, w.bob, false)).rejects.toMatchObject({ code: 'forbidden' });
     await w.app.scheduler.setEnabled(s.id, w.admin, false);
     expect((await w.app.scheduler.list(w.alice)).find((x) => x.id === s.id)!.enabled).toBe(false);
+  });
+});
+
+describe('one-time runs and the repeat preview', () => {
+  it('previews the next runs of a repeat in its time zone', () => {
+    const from = new Date('2026-10-12T10:00:00Z'); // a Monday
+    expect(upcomingFireTimes('0 9 * * 1-5', 'Asia/Kolkata', from).map((d) => d.toISOString())).toEqual([
+      '2026-10-13T03:30:00.000Z',
+      '2026-10-14T03:30:00.000Z',
+      '2026-10-15T03:30:00.000Z',
+    ]);
+    expect(() => upcomingFireTimes('0 9 * * *', 'Mars/Base', from)).toThrow(/invalid_timezone/);
+  });
+
+  it('accepts a time ahead, within a year; refuses one that has passed', () => {
+    const now = new Date('2026-10-12T10:00:00Z');
+    expect(runOnceTime('2026-10-12T15:30:00+05:30', now).toISOString()).toBe('2026-10-12T10:00:00.000Z');
+    expect(runOnceTime('2026-10-12T09:58:00Z', now).toISOString()).toBe('2026-10-12T09:58:00.000Z'); // a moment ago still counts
+    expect(() => runOnceTime('2026-10-12T09:00:00Z', now)).toThrow(expect.objectContaining({ code: 'run_at_in_past' }));
+    expect(() => runOnceTime('2027-12-01T00:00:00Z', now)).toThrow(expect.objectContaining({ code: 'run_at_too_far' }));
+  });
+
+  it('runs once at the chosen time, then turns itself off', async () => {
+    const at = new Date(Date.now() + 3_600_000);
+    const s = await w.app.scheduler.create({ flowVersionId: versionId, runAt: at.toISOString(), inputs: releaseInputs }, w.alice);
+    expect(s.nextRunAt.getTime()).toBe(at.getTime());
+    // Other tests' repeats fire on these ticks too: count only this schedule's runs.
+    const runs = async () => (await w.db.query(`SELECT count(*)::int AS n FROM runs WHERE schedule_id = $1`, [s.id])).rows[0].n;
+    await w.app.scheduler.tick();
+    expect(await runs()).toBe(0); // not yet
+    await w.app.scheduler.tick(new Date(at.getTime() + 1000));
+    expect(await runs()).toBe(1);
+    await w.app.scheduler.tick(new Date(at.getTime() + 86_400_000));
+    expect(await runs()).toBe(1); // never again
+    const listed = (await w.app.scheduler.list(w.alice)).find((x) => x.id === s.id)!;
+    expect(listed).toMatchObject({ cron: null, enabled: false, disabledReason: 'ran_once' });
+    expect(new Date(listed.runAt!).getTime()).toBe(at.getTime());
+    await expect(w.app.scheduler.setEnabled(s.id, w.alice, true)).rejects.toMatchObject({ code: 'run_at_in_past' });
+  });
+
+  it('takes either a repeat or a time, not both and not neither', async () => {
+    const runAt = new Date(Date.now() + 60_000).toISOString();
+    await expect(w.app.scheduler.create({ flowVersionId: versionId, cron: '0 9 * * *', runAt, inputs: releaseInputs }, w.alice)).rejects.toMatchObject({ code: 'invalid_schedule' });
+    await expect(w.app.scheduler.create({ flowVersionId: versionId, inputs: releaseInputs }, w.alice)).rejects.toMatchObject({ code: 'invalid_schedule' });
+    await expect(w.app.scheduler.create({ flowVersionId: versionId, runAt: '2020-01-01T00:00:00Z', inputs: releaseInputs }, w.alice)).rejects.toMatchObject({ code: 'run_at_in_past' });
+  });
+
+  it('a one-time run turned off and on again keeps its time', async () => {
+    const at = new Date(Date.now() + 7_200_000);
+    const s = await w.app.scheduler.create({ flowVersionId: versionId, runAt: at.toISOString(), inputs: releaseInputs }, w.alice);
+    await w.app.scheduler.setEnabled(s.id, w.alice, false);
+    await w.app.scheduler.setEnabled(s.id, w.alice, true);
+    const row = (await w.db.query(`SELECT enabled, next_run_at FROM schedules WHERE id = $1`, [s.id])).rows[0];
+    expect(row.enabled).toBe(true);
+    expect((row.next_run_at as Date).getTime()).toBe(at.getTime());
+  });
+
+  it('a removed schedule stops, leaves the list, and its runs keep saying where they came from', async () => {
+    const s = await w.app.scheduler.create({ flowVersionId: versionId, cron: '0 9 * * *', inputs: releaseInputs }, w.alice);
+    await w.db.query(`UPDATE schedules SET next_run_at = now() - interval '1 minute' WHERE id = $1`, [s.id]);
+    expect(await w.app.scheduler.tick()).toBe(1);
+    await expect(w.app.scheduler.remove(s.id, w.bob)).rejects.toMatchObject({ code: 'forbidden' });
+    await w.app.scheduler.remove(s.id, w.alice);
+    expect((await w.app.scheduler.list(w.alice)).some((x) => x.id === s.id)).toBe(false);
+    await w.db.query(`UPDATE schedules SET next_run_at = now() - interval '1 minute' WHERE id = $1`, [s.id]);
+    expect(await w.app.scheduler.tick()).toBe(0);
+    expect((await w.db.query(`SELECT count(*)::int AS n FROM runs WHERE schedule_id = $1`, [s.id])).rows[0].n).toBe(1);
+    await expect(w.app.scheduler.setEnabled(s.id, w.alice, true)).rejects.toMatchObject({ code: 'schedule_not_found' });
   });
 });
 

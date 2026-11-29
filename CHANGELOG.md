@@ -11,6 +11,11 @@ read the entry before upgrading.
 
 ## Unreleased
 
+- **Choose when a Flow runs.** Next to **Run now**, on the Run page and the Flow page, **Choose when…** offers: once
+  at a date and time, once a bit later (in an hour, tonight, tomorrow, next Monday), on a repeat picked in words
+  (every hour, day, weekday, week or month, or cron) with its next runs shown first, when something happens (a
+  watch), or when another system calls it (a Flow URL). Schedules can now run once (`runAt`) and be removed.
+
 ## 0.1.0 — 2026-11-26
 
 The first numbered release. Everything described in the README and `docs/` is in it: modules, Flows and Super

@@ -976,7 +976,7 @@ export async function ownedBy(db: Queryable, memberId: string) {
   const q = async (sql: string) => (await db.query<{ id: string; name: string }>(sql, [memberId])).rows;
   return {
     flows: await q(`SELECT id, name FROM flows WHERE created_by = $1 ORDER BY name`),
-    schedules: await q(`SELECT s.id, f.name || ' (' || s.cron || ')' AS name FROM schedules s JOIN flow_versions v ON v.id = s.flow_version_id JOIN flows f ON f.id = v.flow_id WHERE s.run_as = $1 AND s.enabled`),
+    schedules: await q(`SELECT s.id, f.name || ' (' || COALESCE(s.cron, 'once') || ')' AS name FROM schedules s JOIN flow_versions v ON v.id = s.flow_version_id JOIN flows f ON f.id = v.flow_id WHERE s.run_as = $1 AND s.enabled`),
     watches: await q(`SELECT id, name FROM watches WHERE run_as = $1 AND enabled`),
     webhooks: await q(`SELECT t.id, f.name FROM triggers t JOIN flow_versions v ON v.id = t.flow_version_id JOIN flows f ON f.id = v.flow_id WHERE t.run_as = $1 AND t.enabled`),
     endpoints: await q(`SELECT id, name FROM flow_endpoints WHERE run_as = $1 AND enabled`),

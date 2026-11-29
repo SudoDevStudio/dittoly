@@ -1,5 +1,6 @@
 import { memberTeamIds } from '../core/teams.js';
 import { canApprove } from '../core/members.js';
+import { upcomingFireTimes } from '../engine/scheduler.js';
 import { narrator } from '../engine/commentary.js';
 import { currentBuilds, tracked } from '../core/builds.js';
 import { setFlowMcp, toolName } from '../mcp/server.js';
@@ -1188,10 +1189,18 @@ export function buildServer(app: App, options: { webRoot?: string } = {}): Fasti
         return reply.status(204).send();
       });
       api.get('/schedules', async (req) => app.scheduler.list(me(req)));
+      api.get<{ Querystring: { cron?: string; timezone?: string } }>('/schedules/upcoming', async (req) => {
+        const q = parse(z.object({ cron: z.string().min(9).max(120), timezone: z.string().min(1).max(64).default('UTC') }).strict(), req.query);
+        return { runs: upcomingFireTimes(q.cron, q.timezone, new Date()) };
+      });
       api.post('/schedules', async (req, reply) => reply.status(201).send(await app.scheduler.create(req.body, me(req))));
       api.patch<{ Params: { id: string } }>('/schedules/:id', async (req, reply) => {
         const body = parse(z.object({ enabled: z.boolean() }).strict(), req.body);
         await app.scheduler.setEnabled(parse(uuid, req.params.id), me(req), body.enabled);
+        return reply.status(204).send();
+      });
+      api.delete<{ Params: { id: string } }>('/schedules/:id', async (req, reply) => {
+        await app.scheduler.remove(parse(uuid, req.params.id), me(req));
         return reply.status(204).send();
       });
 

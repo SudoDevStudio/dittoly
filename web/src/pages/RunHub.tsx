@@ -7,6 +7,7 @@ import { Icon, SearchField } from '../ui';
 import { RunModelSelect } from '../Costs';
 import { teamQuery, useTeams } from '../teams';
 import { readSort, sortRunnable, writeSort, type Dir, type SortBy } from '../run-sort';
+import { AutomaticRuns, RunWhenPanel, type Schedule } from '../RunWhen';
 
 export interface Runnable {
   flowId: string;
@@ -135,6 +136,8 @@ export function RunFlow({ versionId }: { versionId: string }) {
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [tried, setTried] = useState(false);
   const [model, setModel] = useState('');
+  const [choosing, setChoosing] = useState(false);
+  const schedules = useLoad(() => api<Schedule[]>('/schedules'));
   const act = useAction();
   const r = review.data;
   const me = runnable.data?.find((x) => x.versionId === versionId);
@@ -164,11 +167,35 @@ export function RunFlow({ versionId }: { versionId: string }) {
           >
             <RunFormFields versionId={versionId} definition={r.definition} values={values} onChange={setValues} showProblems={tried} />
             <RunModelSelect value={model} onChange={setModel} show={Boolean(r.aiModel) && !r.modelLocked} />
-            <button type="submit" className="primary" disabled={act.busy || r.status !== 'approved'}>
-              {act.busy ? 'Starting…' : 'Run now'}
-            </button>
+            <div className="row">
+              <button type="submit" className="primary" disabled={act.busy || r.status !== 'approved'}>
+                <Icon name="bolt" size={15} />
+                {act.busy ? 'Starting…' : 'Run now'}
+              </button>
+              <button type="button" aria-expanded={choosing} disabled={r.status !== 'approved'} onClick={() => setChoosing(!choosing)}>
+                <Icon name="clock" size={15} />
+                Choose when…
+              </button>
+            </div>
             <ErrorText>{act.error}</ErrorText>
           </form>
+          {choosing && r.status === 'approved' ? (
+            <RunWhenPanel
+              versionId={versionId}
+              flowId={r.flowId}
+              version={r.version}
+              definitionInputs={r.definition.inputs}
+              inputs={values}
+              ready={() => {
+                setTried(true);
+                return !Object.keys(runFormProblems(r.definition, values)).length;
+              }}
+              triggersHere
+              onScheduled={() => schedules.reload()}
+              onClose={() => setChoosing(false)}
+            />
+          ) : null}
+          <AutomaticRuns heading="SCHEDULED" versionIds={[versionId]} schedules={schedules.data} onChange={() => schedules.reload()} />
         </Card>
         <Card title="What it does">
           <p className="summary">{r.summary}</p>

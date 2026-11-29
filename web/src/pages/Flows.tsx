@@ -28,6 +28,7 @@ import { WatchesCard } from '../Watches';
 import { FlowStopBanner } from '../AutoStops';
 import { FlowScore, type FlowQuality } from '../DraftScore';
 import { DraftModelPicker } from '../DraftModel';
+import { RunWhenPanel, ScheduledRunsCard, type Schedule } from '../RunWhen';
 
 interface FlowItem {
   id: string;
@@ -87,7 +88,6 @@ interface Review {
 }
 interface InjectionPath { source: string; sourceKind: 'ai' | 'browse' | 'fix' | 'flow' | 'app-data' | 'webhook'; sink: string; sinkKind: string; through: string[]; influence?: 'payload' | 'destination' | 'decision' | 'executable' }
 interface Injection { paths: InjectionPath[]; sinks: string[]; accepted: { sink: string; reason: string; by: string | null; at: string }[]; guarded: string[] }
-interface Schedule { id: string; flowVersionId: string; cron: string; timezone: string; enabled: boolean; disabledReason: string | null; nextRunAt: string }
 
 /** Titles of one module's actions, from its newest approved version in the catalog (entries are "name@version"). */
 export function moduleExamples(name: string, catalog: { module: string; title: string }[]): string[] {
@@ -452,8 +452,7 @@ export function FlowDetail({ id }: { id: string }) {
   const [triedRun, setTriedRun] = useState(false);
   const [runModel, setRunModel] = useState('');
   const [editing, setEditing] = useState(false);
-  const [cron, setCron] = useState('0 9 * * 1-5');
-  const [tz, setTz] = useState(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
+  const [choosing, setChoosing] = useState(false);
   const [listing, setListing] = useState({ title: '', summary: '' });
   const [listingTags, setListingTags] = useState<string[]>([]);
   /** Prompt-injection paths the approver accepts, by the step they reach, with the reason. */
@@ -684,6 +683,9 @@ export function FlowDetail({ id }: { id: string }) {
               >
                 Dry run
               </button>
+              <button type="button" aria-expanded={choosing} onClick={() => setChoosing(!choosing)}>
+                <Icon name="clock" size={15} />Choose when…
+              </button>
               {grants.length ? (
                 <select aria-label="Run as" value={runAs} onChange={(e) => setRunAs(e.target.value)}>
                   <option value="">Run as yourself</option>
@@ -691,49 +693,24 @@ export function FlowDetail({ id }: { id: string }) {
                 </select>
               ) : null}
             </div>
-          </Card>
-          <Card title="Schedule">
-            <p className="muted">Runs as you, on this exact version, with these inputs. Stops if the version loses its approval.</p>
-            <div className="field">
-              <label htmlFor="cron">Cron (minute hour day month weekday)</label>
-              <input id="cron" value={cron} onChange={(e) => setCron(e.target.value)} />
-            </div>
-            <div className="field">
-              <label htmlFor="tz">Time zone</label>
-              <input id="tz" value={tz} onChange={(e) => setTz(e.target.value)} />
-            </div>
-            <div>
-              <button
-                disabled={act.busy}
-                onClick={() => {
+            {choosing ? (
+              <RunWhenPanel
+                versionId={approved.id}
+                flowId={id}
+                version={approved.version}
+                definitionInputs={approved.definition.inputs}
+                inputs={inputs}
+                ready={() => {
                   setTriedRun(true);
-                  if (Object.keys(runFormProblems(approved.definition as FlowDefinitionView, inputs)).length) return;
-                  act.run(async () => (await post('/schedules', { flowVersionId: approved.id, cron, timezone: tz, inputs }), schedules.reload()), 'Schedule added');
+                  return !Object.keys(runFormProblems(approved.definition as FlowDefinitionView, inputs)).length;
                 }}
-              >
-                Add schedule
-              </button>
-            </div>
-            <ul className="list">
-              {schedules.data
-                ?.filter((s) => versions.data!.some((v) => v.id === s.flowVersionId))
-                .map((s) => (
-                  <li key={s.id}>
-                    <code>{s.cron}</code> {s.timezone} <Status value={s.enabled ? 'running' : 'cancelled'} />
-                    {s.enabled ? (
-                      <span className="muted">
-                        next <When at={s.nextRunAt} />
-                      </span>
-                    ) : (
-                      <span className="muted">{s.disabledReason?.replace(/_/g, ' ') ?? 'off'}</span>
-                    )}
-                    <button onClick={() => act.run(async () => (await api(`/schedules/${s.id}`, { method: 'PATCH', body: { enabled: !s.enabled } }), schedules.reload()))}>
-                      {s.enabled ? 'Turn off' : 'Turn on'}
-                    </button>
-                  </li>
-                ))}
-            </ul>
+                triggersHere={false}
+                onScheduled={() => schedules.reload()}
+                onClose={() => setChoosing(false)}
+              />
+            ) : null}
           </Card>
+          <ScheduledRunsCard versionIds={versions.data.map((v) => v.id)} schedules={schedules.data} onChange={() => schedules.reload()} />
           <FollowupsCard flowId={id} source={approved.definition as FlowDefinitionView & { steps: { id: string }[] }} />
         </div>
       ) : null}

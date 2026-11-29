@@ -1295,6 +1295,78 @@ describe.skipIf(!ready)('web portal (browser)', () => {
     expect(browserErrors).toEqual([]);
   }, 60_000);
 
+  it('next to Run now, "Choose when…" schedules a run once or on a repeat, and offers watches and Flow URLs', async () => {
+    const definition = {
+      description: 'List the open merge requests.',
+      inputs: { type: 'object', properties: { project: { type: 'string' } }, required: ['project'] },
+      steps: [{ id: 'mrs', type: 'action', module: 'gitlab@1.0.0', action: 'list_merge_requests', input: { project: '{{ inputs.project }}' } }],
+    };
+    const headers = { authorization: `Bearer ${token}` };
+    const created = await (await page.request.post(`${base}/api/flows`, { headers, data: { name: 'Scheduled MR list', definition } })).json();
+    await page.request.post(`${base}/api/flow-versions/${created.id}/decision`, { headers, data: { decision: 'approved' } });
+
+    await page.goto(`${base}/run/${created.id}`);
+    await page.getByRole('heading', { name: 'Scheduled MR list' }).waitFor();
+    await page.getByRole('button', { name: 'Run now' }).waitFor();
+    await page.getByRole('button', { name: 'Choose when…' }).click();
+    const panel = page.getByRole('region', { name: 'Choose when it runs' });
+    for (const choice of ['At a date and time', 'Once, a bit later', 'On a repeat', 'When something happens', 'When another system calls it']) {
+      await panel.getByRole('radio', { name: new RegExp(choice) }).waitFor();
+    }
+
+    // Once, a bit later: the form's inputs are checked first, then kept with the schedule.
+    await panel.getByRole('radio', { name: /Once, a bit later/ }).click();
+    await panel.getByRole('radio', { name: 'In 1 hour' }).click();
+    await panel.getByRole('button', { name: 'Schedule it' }).click();
+    await page.getByText('Required.').waitFor();
+    await page.getByLabel('Project').fill('acme/app');
+    await panel.getByRole('button', { name: 'Schedule it' }).click();
+    await page.locator('.toast-success', { hasText: 'Scheduled for' }).waitFor();
+    const runs = page.getByRole('list', { name: 'Scheduled runs' });
+    await runs.locator('li', { hasText: 'Once,' }).waitFor();
+
+    // At a date and time the person picks.
+    await panel.getByRole('radio', { name: /At a date and time/ }).click();
+    const when = new Date(Date.now() + 3 * 86_400_000);
+    const local = `${when.getFullYear()}-${String(when.getMonth() + 1).padStart(2, '0')}-${String(when.getDate()).padStart(2, '0')}T10:30`;
+    await panel.getByLabel(/Day and time/).fill(local);
+    await panel.getByRole('button', { name: 'Schedule it' }).click();
+    await expect.poll(() => runs.locator('li', { hasText: 'Once,' }).count()).toBe(2);
+
+    // On a repeat, chosen in words, with the next runs shown before it is added.
+    await panel.getByRole('radio', { name: /On a repeat/ }).click();
+    await panel.getByLabel('How often').selectOption('weekly');
+    await panel.getByLabel('On', { exact: true }).selectOption({ label: 'Friday' });
+    await panel.getByLabel('At', { exact: true }).fill('18:05');
+    await panel.getByLabel('Next runs').waitFor();
+    await expect(panel.getByLabel('Next runs').innerText()).resolves.toMatch(/Fri.*Fri.*Fri/);
+    await shot(page, 'run-when-repeat');
+    await panel.getByRole('button', { name: 'Add repeat' }).click();
+    await runs.locator('li', { hasText: 'Every Friday at 18:05' }).waitFor();
+
+    const rows = (await appRef.db.query(`SELECT cron, run_at IS NOT NULL AS once, enabled FROM schedules WHERE flow_version_id = $1 ORDER BY created_at`, [created.id])).rows;
+    expect(rows).toEqual([{ cron: null, once: true, enabled: true }, { cron: null, once: true, enabled: true }, { cron: '5 18 * * 5', once: false, enabled: true }]);
+
+    // A listener or another system: the same cards as on the Flow page, right here.
+    await panel.getByRole('radio', { name: /When something happens/ }).click();
+    await panel.getByRole('heading', { name: 'Watches' }).waitFor();
+    await panel.getByRole('radio', { name: /When another system calls it/ }).click();
+    await panel.getByRole('heading', { name: 'Flow URLs' }).waitFor();
+
+    // Removing one takes it off the list.
+    await runs.locator('li', { hasText: 'Every Friday at 18:05' }).getByRole('button', { name: 'Remove' }).click();
+    await expect.poll(() => runs.locator('li').count()).toBe(2);
+
+    // The Flow page has the same choice next to its Run now, and lists what is scheduled.
+    await page.goto(`${base}/flows/${created.flowId}`);
+    const scheduled = page.locator('.card', { has: page.getByRole('heading', { name: 'Scheduled runs' }) });
+    await expect.poll(() => scheduled.locator('li', { hasText: 'Once,' }).count()).toBe(2);
+    await page.getByRole('button', { name: 'Choose when…' }).click();
+    await page.getByRole('region', { name: 'Choose when it runs' }).getByRole('radio', { name: /On a repeat/ }).waitFor();
+    await shot(page, 'run-when-flow-page');
+    expect(browserErrors).toEqual([]);
+  }, 60_000);
+
   it('admins add a place for the daily audit hash and see the controls each report line supports', async () => {
     await page.goto(`${base}/admin`);
     await page.getByLabel('Send the hash by').selectOption('webhook');

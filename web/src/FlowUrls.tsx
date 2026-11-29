@@ -92,7 +92,7 @@ export function FlowUrlsCard({ flowId, versions, inputs }: { flowId: string; ver
   const copy = (text: string, what: string) => act.run(() => navigator.clipboard.writeText(text), `${what} copied`);
 
   return (
-    <Card title={<><Icon name="globe" />Flow URLs</>} actions={<span className="badge tone-info">{list.data?.length ?? 0}</span>}>
+    <Card id="flow-urls" title={<><Icon name="globe" />Flow URLs</>} actions={<span className="badge tone-info">{list.data?.length ?? 0}</span>}>
       <p className="muted">
         Give another system its own URL to start this Flow: it sends the inputs as JSON with an <code>x-sflow-token</code> header and gets a run ID back
         to poll. Any JSON is accepted: a body that is not exactly the inputs goes whole to a Flow with one input, else each input takes the field of its

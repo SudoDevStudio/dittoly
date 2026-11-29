@@ -157,7 +157,7 @@ People appear in **Members & Access** when they first sign in. Give each one a r
 
 ## What next
 
-- Start Flows on a schedule, from a webhook, or for each new item, email or file ([watches.md](watches.md)).
+- Start Flows on a schedule, from a webhook, or for each new item, email or file ([watches.md](watches.md)). Next to **Run now**, **Choose when…** offers all of these in one place: once at a date and time, once a bit later, on a repeat, when something happens, or when another system calls it.
 - Connect Flows into a Super Flow ([super-flows.md](super-flows.md)).
 - Upload a written process as a PDF and get modules and Flows drafted ([plans.md](plans.md)).
 - See failures, waits and time saved ([insights.md](insights.md)).
