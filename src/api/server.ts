@@ -1,6 +1,7 @@
 import { memberTeamIds } from '../core/teams.js';
 import { canApprove } from '../core/members.js';
 import { upcomingFireTimes } from '../engine/scheduler.js';
+import { metrics } from '../core/metrics.js';
 import { narrator } from '../engine/commentary.js';
 import { currentBuilds, tracked } from '../core/builds.js';
 import { setFlowMcp, toolName } from '../mcp/server.js';
@@ -90,6 +91,10 @@ export function buildServer(app: App, options: { webRoot?: string } = {}): Fasti
   const server = Fastify({ logger: false, bodyLimit: 1_000_000 });
 
   server.addHook('onResponse', async (req, reply) => {
+    // Route templates only (/api/runs/:id), never the URL: bounded labels and no ids.
+    const route = req.routeOptions.url ?? 'unmatched';
+    metrics.httpRequests.inc({ method: req.method, route, status: `${Math.floor(reply.statusCode / 100)}xx` });
+    metrics.httpDuration.observe({ method: req.method, route }, reply.elapsedTime / 1000);
     log.info('http', {
       method: req.method,
       route: req.routeOptions.url ?? 'unmatched',
