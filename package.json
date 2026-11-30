@@ -25,6 +25,7 @@
     "audit:verify-export": "node --import tsx src/cli/verify-audit-export.ts",
     "test": "vitest run",
     "demo:record": "node --import tsx scripts/demo/record.ts",
+    "training:commands": "node --env-file-if-exists=.env --import tsx scripts/training/commands.ts",
     "bench:ai": "node --env-file-if-exists=.env --import tsx scripts/bench/ai-model.ts",
     "bench:tasks": "node --env-file-if-exists=.env --import tsx scripts/bench/tasks.ts",
     "test:watch": "vitest",

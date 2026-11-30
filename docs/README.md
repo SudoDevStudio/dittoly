@@ -41,6 +41,7 @@ Phase 1 (Steps 2–4 of the build plan) is built: a web portal, SSO sign-in, cha
 - [api.md](api.md) – the HTTP API
 - [protocols.md](protocols.md) – what modules can connect to (HTTPS, SMTP, AMQP, MQTT, WebSocket, SSE, MCP) and how requests are classified first
 - [phone-and-glasses.md](phone-and-glasses.md) – connect a phone with a QR code and give commands by voice, through Meta glasses (with a Ray-Ban Display layout), or in Telegram and WhatsApp
+- [training.md](training.md) – build training data for a local model (Gemma) that handles phone, glasses and chat commands
 - [governance.md](governance.md) – rules, several approvers, approval by team, stand-ins while away, approval deadlines, access preview and dry runs, token scopes, the sealed audit log and report, break-glass, access reviews
 - [audit-streaming.md](audit-streaming.md) – stream every audit event to Splunk, Datadog, an HTTPS collector, syslog over TLS or OpenTelemetry, in order and checkable
 - [module-safety.md](module-safety.md) – what changed between versions, tests recorded against the real app, drift warnings, and self-fixing Flows (fixes drafted and Flow versions proposed automatically when an app changes)

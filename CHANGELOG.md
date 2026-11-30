@@ -11,6 +11,11 @@ read the entry before upgrading.
 
 ## Unreleased
 
+- **Training data for a local command model** (`npm run training:commands`, [docs/training.md](docs/training.md)): a
+  teacher model answers Dittoly's own phone/chat command prompt about made-up workspaces, in English, Punjabi and
+  Hindi; only answers the server would accept are kept, as mlx-lm chat lines split by workspace. Training and
+  export live in SudoDevStudio/dittoly-gemma.
+
 - **The phone page as an app, with notifications.** Install it on the Home Screen and turn on notifications (Web
   Push): runs that finished or failed, sign-offs and forms waiting, teammates' requests. A sign-off comes with
   **Approve** (Android, desktop) or opens with Yes / No (iPhone). Encrypted to the phone and signed with the

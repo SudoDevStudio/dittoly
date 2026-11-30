@@ -11,3 +11,6 @@ demo-videos/
 exports
 .DS_Store
 test-artifacts/
+
+# Training data made by npm run training:* (scripts/training); kept out of the repository.
+training-data/
